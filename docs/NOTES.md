@@ -55,7 +55,7 @@
   `test-starter` 7/7, `test-pane` all passed, `test-regress` 16/16, `test-ux` 16/16,
   plus the unit and formatter suites.
 - `npm run verify`: passed (tests + manifest validation).
-- Baseline commit: `76125aa` (local).
+- Baseline commit: initial commit on `main` (see `git log`).
 - Not yet tested against a real Excel host in this folder. The manual smoke test is
   in `docs/DEVELOPMENT.md`.
 
