@@ -29,6 +29,11 @@ assume it exists.
 
 ### The model is tool-less
 
+This guarantee assumes OpenCode **2.2.6+**, which understands the `tool.use`,
+`mcp.use`, `skill.use`, and `websearch.use` policy actions. On older builds the
+`policies` block may be ignored; the `permissions` deny-all is defense in depth but
+agent rules can append after it. Do not run an older OpenCode with this workspace.
+
 The managed workspace writes this config on every launch:
 
 ```jsonc
