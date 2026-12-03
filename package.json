@@ -1,0 +1,48 @@
+{
+  "name": "opencode-office-agent",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Local, review-first Excel agent built on OpenCode. The model plans; the task pane applies.",
+  "keywords": [
+    "opencode",
+    "excel",
+    "excel-addin",
+    "office-js",
+    "microsoft-excel",
+    "spreadsheet-automation",
+    "ai-assistant",
+    "data-analysis",
+    "excel-formulas"
+  ],
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "scripts": {
+    "dev": "node bridge/server.mjs",
+    "certs": "office-addin-dev-certs install",
+    "sideload": "npx --yes office-addin-dev-settings sideload manifest.xml",
+    "unsideload": "npx --yes office-addin-dev-settings unsideload manifest.xml",
+    "validate": "npx --yes office-addin-manifest validate manifest.xml",
+    "sync:starter": "node tools/sync-starter.mjs",
+    "test": "node tools/test-lib.mjs && node tools/test-format.mjs && node tools/test-health.mjs && node tools/test-starter.mjs && node tools/test-sandbox.mjs && node tools/test-bridge.mjs && node tools/test-pane.mjs && node tools/test-regress.mjs && node tools/test-ux.mjs",
+    "test:unit": "node tools/test-lib.mjs",
+    "test:format": "node tools/test-format.mjs",
+    "test:bridge": "node tools/test-bridge.mjs",
+    "test:pane": "node tools/test-pane.mjs",
+    "test:health": "node tools/test-health.mjs",
+    "test:starter": "node tools/test-starter.mjs",
+    "test:sandbox": "node tools/test-sandbox.mjs",
+    "test:regress": "node tools/test-regress.mjs",
+    "test:ux": "node tools/test-ux.mjs",
+    "test:e2e": "bash tools/smoke-test.sh",
+    "verify": "npm test && npm run validate"
+  },
+  "dependencies": {
+    "office-addin-dev-certs": "^1.13.5"
+  },
+  "devDependencies": {
+    "fflate": "^0.8.3",
+    "jsdom": "^29.1.1"
+  }
+}

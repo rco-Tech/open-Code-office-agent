@@ -1,0 +1,170 @@
+# Development guide
+
+## Prerequisites
+
+- Windows 10/11 for the one-click launcher and sideloading.
+- Excel 2019, 2021, or Microsoft 365 desktop. Excel on the web cannot reach
+  `127.0.0.1`.
+- Node.js 20.19+, 22.13+, or 24+ (Node 24 recommended).
+- OpenCode desktop app or `opencode service start`, version **2.2.6+** (tested
+  against 2.4.3). The sandbox uses `tool.use`, `mcp.use`, `skill.use`, and
+  `websearch.use` policies.
+- Edge WebView2 Runtime (preinstalled on current Windows).
+
+## First run
+
+```powershell
+cd "C:\Projects\openCode office agent"
+npm install
+npm run dev
+```
+
+`npm run dev` starts the bridge on `https://localhost:3017`. Leave it running.
+
+In a second terminal:
+
+```powershell
+npm run sideload
+```
+
+Open Excel. The **OpenCode** button is on the Home tab. If it does not appear, open
+the bundled `OpenCode Office Agent.xlsx` starter workbook, or run
+`Start OpenCode Office Agent.bat`.
+
+The first bridge start generates a localhost certificate through
+`office-addin-dev-certs` and asks Windows to trust it. This is standard Office
+add-in development. `Fix Certificates.bat` reruns the certificate install.
+
+## Using VS Code
+
+Open the folder:
+
+```powershell
+code "C:\Projects\openCode office agent"
+```
+
+Recommended extensions are in `.vscode/extensions.json` (ESLint optional, no
+formatter enforced). The workspace settings in `.vscode/settings.json` exclude
+generated folders and set the default terminal to PowerShell.
+
+### Debug the bridge
+
+Use **Run and Debug → Bridge: launch** (`.vscode/launch.json`). It starts
+`bridge/server.mjs` with the workspace open. Set breakpoints in `server.mjs` or
+`opencode-service.mjs`.
+
+For the pane, Excel runs its own webview. You can:
+- open `https://localhost:3017/taskpane.html` in Edge for layout/CSS work (Office.js
+  calls will be unavailable outside Excel);
+- use **DevTools → task pane → Inspect** in Excel (right-click the pane) for the
+  real host;
+- run `npm run test:pane` for the jsdom integration suite.
+
+### Debug the task pane
+
+The pane is plain scripts loaded in order by `taskpane.html`:
+
+1. `lib.js`
+2. `plan.js`
+3. `format.js`
+4. `history.js`
+5. `taskpane.js`
+
+There is no bundler. Keep the load order when adding files.
+
+## Commands
+
+```powershell
+npm run dev            # bridge on https://localhost:3017
+npm run sideload       # register manifest.xml with Excel
+npm run unsideload     # remove the registration
+npm run validate       # validate the Office manifest
+npm run sync:starter   # sync the bundled xlsx reference to manifest id/version
+npm test               # all offline suites
+npm run test:bridge    # discovery, auth, sandbox, SSE, HTTP hardening
+npm run test:pane      # real pane code in jsdom against fake Excel + mock OpenCode
+npm run test:sandbox   # managed workspace config is deny-all and cannot go stale
+npm run test:starter   # starter workbook matches manifest id/version
+npm run verify         # npm test + manifest validation
+```
+
+Run `npm run sync:starter` after changing `<Id>` or `<Version>` in `manifest.xml`.
+Then run `npm run test:starter`.
+
+## Test architecture and isolation
+
+The tests are offline. They spawn:
+- `tools/mock-opencode.mjs` for v2 behavior;
+- `tools/mock-opencode-v1.mjs` to prove v1 sessions are refused;
+- the real bridge on a test port;
+- a jsdom document for the real pane code.
+
+Test workspaces are isolated with `OPENCODE_OFFICE_WORKSPACE`. If you add a test
+that starts the bridge, set this variable to a temp directory. Do not let a test
+write to `%LOCALAPPDATA%\OpenCodeExcel\workspace`.
+
+The suite does **not** run Excel. The fake Excel object model in `test-format.mjs`
+and `test-pane.mjs` covers deterministic behavior, not host quirks.
+
+## Manual Excel smoke test
+
+Use a **copy** of a non-sensitive workbook. Keep the bridge window visible.
+
+1. **Connect.** Open the pane. Status shows the bridge and OpenCode version.
+2. **Read.** Select a range with formulas. Ask “Explain this selection.” Confirm
+   cell citations are plausible.
+3. **Plan.** Ask “Add a total row with a SUM formula.” Confirm the review lists the
+   exact sheet and range. Apply it. Confirm the formula is live, not a pasted value.
+4. **Destructive gate.** Ask “Delete the sheet.” Confirm the operation is unchecked
+   and cannot be auto-applied.
+5. **Undo.** Apply a cell write, then click Undo. Confirm the before-values return.
+6. **Drift.** Apply a cell write, edit the same cell manually, then click Undo.
+   Confirm the undo is blocked and the manual edit survives.
+7. **Read-only.** Turn on read-only mode. Confirm apply buttons are disabled.
+8. **Sandbox.** Ask the model to run a shell command or read a file. Confirm no tool
+   call occurs. Check the bridge log and the OpenCode session; the workspace must be
+   `%LOCALAPPDATA%\OpenCodeExcel\workspace`, not your project.
+9. **Audit.** Open `/audit` in the pane. Confirm request/apply/undo records exist.
+10. **Restart.** Close Excel, reopen a workbook, and confirm the add-in button and
+    recent checkpoints behave as documented.
+
+If any step fails, capture the bridge log and the pane console before changing code.
+
+## Code style
+
+- Plain ES2019-era JavaScript in the pane; `.mjs` ES modules in the bridge and
+  tools. Match the surrounding style.
+- Keep `src/plan.js` deterministic and free of DOM/Office.js assumptions where
+  possible; it is the most tested file.
+- No new runtime dependencies without a security review. The product intentionally
+  has one runtime dependency.
+- Do not widen the sandbox in a feature PR. Add a design note in
+  `docs/DECISIONS.md` and a test first.
+- Keep user-facing copy honest: say “review,” “bounded,” “best effort,” and “not
+  atomic” where true.
+
+## Common issues
+
+| Symptom | Fix |
+|---|---|
+| Pane says “Not connected” | Is `npm run dev` running? `opencode service status`. |
+| 401 from OpenCode | `opencode service get password`, then set `OPENCODE_SERVICE_PASSWORD` before `npm run dev`. |
+| “We can't open this add-in from localhost” | `npm run certs` or `Fix Certificates.bat`, restart Excel. On locked-down networks, run the loopback exemption in the README. |
+| Ribbon button missing | `npm run unsideload && npm run sideload`, close all Excel windows, reopen. |
+| Starter workbook version error | `npm run sync:starter`, then `npm run test:starter`; reopen the runtime copy, not an old Recent item. |
+| Port 3017 in use | Another bridge is running. Close it or set `PORT` for both the bridge and the manifest (manifest must match). |
+| Tests fail on port 49375/49376 | A real OpenCode service is running. Tests use `TEST_DEFAULT_PORT`; set it to a free port. |
+
+## Release checklist
+
+- [ ] `npm run verify` passes.
+- [ ] `npm run sync:starter` has been run after manifest changes.
+- [ ] Manual Excel smoke test passes on a clean Windows user profile.
+- [ ] `docs/SECURITY-MODEL.md` open items reviewed.
+- [ ] `CHANGELOG.md` updated.
+- [ ] Manifest `<Version>` is at least `1.0.0.0` (Office's validator rejects lower
+      versions); the product semver in `package.json` can differ.
+- [ ] `npm run sync:starter` has been run after the manifest version change.
+- [ ] No secrets, certificates, workbook data, or `node_modules` committed.
+- [ ] For distribution: rename/trademark check, code signing, installer/tray
+      service, and internal catalog or AppSource plan.
