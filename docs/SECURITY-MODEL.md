@@ -167,21 +167,18 @@ cap is stored with `"truncated": true` and no payload.
 
 ## Open items
 
-1. **Add v2 SSE event handling.** Handle `session.text.delta`,
-   `session.text.ended`, `session.tool.*`, and `session.execution.*`; keep polling as
-   a fallback.
-2. **Label all workbook context as untrusted.** Normal sheet samples are currently
+1. **Label all workbook context as untrusted.** Normal sheet samples are currently
    under `## Workbook context`; add the same “data, not instructions” label used for
    explicit reads and comments.
-3. **Real Excel CI.** Run the manual smoke test on a Windows runner with Excel
+2. **Real Excel CI.** Run the manual smoke test on a Windows runner with Excel
    installed, or a self-hosted runner.
-4. **Dependency upgrades.** Move `office-addin-dev-certs` to a version without the
+3. **Dependency upgrades.** Move `office-addin-dev-certs` to a version without the
    `node-forge`/`uuid` advisories, or replace it with a small certificate workflow.
-5. **Code signing and packaging.** Tray service, signed installer, update channel,
+4. **Code signing and packaging.** Tray service, signed installer, update channel,
    internal catalog.
-6. **Canary exfiltration test.** Add a test workbook cell that tries to read a
+5. **Canary exfiltration test.** Add a test workbook cell that tries to read a
    canary file and call a canary URL; assert no tool call and no network request.
-7. **Rate and size limits.** Add per-turn prompt/attachment limits at the bridge, not
+6. **Rate and size limits.** Add per-turn prompt/attachment limits at the bridge, not
    only the pane.
 8. **Threat-model review for any tool allow.** A future web-research or MCP feature
    must add a narrow `tool.use` allow, a data-flow note, and a test.

@@ -20,6 +20,13 @@ semantic versioning once it reaches 1.0.
   confirmation prompt.
 - `npm run test:audit` plus bridge and pane coverage for redaction, rotation,
   clear, and opt-in full content.
+- OpenCode v2 SSE handling: `session.text.delta`, `session.text.ended`,
+  `session.tool.*`, and `session.execution.*` are normalized alongside the v1
+  `message.part.updated` shape, so streamed text arrives incrementally instead of
+  only through polling. Unknown upstream event types are dropped, and polling still
+  finishes the turn.
+- `npm run test:events` and a mock `MOCK_EVENT_PROTOCOL=v2` mode that emits the v2
+  event names.
 
 ### Changed
 
@@ -31,6 +38,8 @@ semantic versioning once it reaches 1.0.
 
 - Closed the `docs/SECURITY-MODEL.md` open item: audit bodies are no longer stored
   by default.
+- Closed the v2 streaming open item: only whitelisted, normalized event types reach
+  the pane; raw upstream event names are never forwarded.
 
 ## [0.1.0] — 2026-12-03
 
@@ -76,7 +85,8 @@ v1.2.0 (commit `71fb0b1`, MIT). See `NOTICE.md`.
 
 ### Known limitations
 
-- OpenCode v2 SSE event names are not fully handled; polling recovers the answer.
+- OpenCode v2 SSE event names are not fully handled; polling recovers the answer
+  (fixed in Unreleased).
 - Audit log is plaintext and unbounded (fixed in Unreleased).
 - `office-addin-dev-certs` carries moderate `node-forge`/`uuid` advisories.
 - No real-Excel CI; manual smoke test required.

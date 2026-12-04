@@ -47,6 +47,7 @@ Read in order:
 | Path | Role |
 |---|---|
 | `bridge/server.mjs` | HTTPS static server, API proxy, SSE/polling, token/origin checks, session sandbox. |
+| `bridge/events.mjs` | Upstream v1/v2 SSE normalization (pure, tested offline). |
 | `bridge/opencode-service.mjs` | Service discovery, auth, managed workspace and policy. |
 | `bridge/audit.mjs` | Metadata-only audit records, rotation, and clear. |
 | `src/taskpane.js` | Chat, context, plan review, settings, audit. |
@@ -69,6 +70,7 @@ npm run test:sandbox
 npm run test:bridge
 npm run test:pane
 npm run test:audit
+npm run test:events
 npm run test:starter
 npm run sync:starter
 npm run verify

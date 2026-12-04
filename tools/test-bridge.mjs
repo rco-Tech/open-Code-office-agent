@@ -500,6 +500,48 @@ async function main() {
     ok("both clients got identical text", textA === textB && textA.length > 0, `${textA.length} vs ${textB.length}`);
   });
 
+  /* 10b. v2 upstream event protocol ---------------------------------------- */
+  await scenario("v2 events: deltas, text.ended, tool and execution are translated", async (kill) => {
+    const home = path.join(TMP, "v2events");
+    fs.mkdirSync(home, { recursive: true });
+    const mock = start("mock-opencode.mjs", {
+      PORT: MOCK_PORT,
+      MOCK_PASSWORD: "secret",
+      MOCK_EVENT_PROTOCOL: "v2",
+      MOCK_DELAY: "20",
+    });
+    kill.push(mock);
+    await sleep(600);
+    const bridge = startBridge({ OPENCODE_SERVICE_URL: MOCK_URL, OPENCODE_SERVICE_PASSWORD: "secret" }, home);
+    kill.push(bridge.proc);
+    await waitForStatus((s) => s && s.connected);
+
+    const session = await newSession();
+    const observed = collectEvents(session.sessionID, 30000);
+    // Let the bridge finish connecting to the mock's stream before the turn starts.
+    await sleep(600);
+    await prompt(session.sessionID, "hello");
+    const events = await observed;
+    const types = events.map((e) => e.type);
+
+    ok("v2 deltas reach the pane as delta events", types.filter((t) => t === "delta").length > 3, JSON.stringify(types));
+    ok(
+      "v2 tool lifecycle reaches the pane",
+      events.some((e) => e.type === "tool" && e.name === "read"),
+      JSON.stringify(events.filter((e) => e.type === "tool"))
+    );
+    ok(
+      "v2 execution lifecycle arrives as status",
+      events.some((e) => e.type === "status"),
+      JSON.stringify(events.filter((e) => e.type === "status"))
+    );
+    const done = events.find((e) => e.type === "done");
+    ok("turn completes with the v2 stream", !!done, JSON.stringify(types));
+    ok("final text matches the full answer", !!done && done.text.includes("Initech"), done && done.text.slice(0, 80));
+    const known = new Set(["ready", "delta", "text", "tool", "status", "permission", "retry", "error", "done"]);
+    ok("no raw upstream event names reach the pane", types.every((t) => known.has(t)), JSON.stringify(types));
+  });
+
   /* 11. model list + model switch ------------------------------------------ */
   await scenario("models: list, reject unknown, switch before prompting", async (kill) => {
     const home = path.join(TMP, "models");

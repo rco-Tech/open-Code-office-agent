@@ -115,15 +115,16 @@ document provider data handling. **Done in this fork:** metadata-only default,
 `AUDIT_CONTENT=full` opt-in, rotation, and a clear action. Do not treat the bridge
 token as a secret against local processes.
 
-### F6 — v2 streaming compatibility was unproven (low impact, reliability)
+### F6 — v2 streaming compatibility (closed)
 
-The bridge's SSE handler expects v1-style `message.part.updated` events. OpenCode v2
-emits `session.text.delta` and related events. The polling reconciliation loop still
-recovers the final answer, so this is a latency/UX issue rather than data loss. The
-test mock also uses the v1 event shape, so the suite does not catch it.
-
-**Follow-up:** add v2 event handling and a mock mode that emits the real v2 event
-names.
+The bridge's SSE handler originally expected only v1-style `message.part.updated`
+events, so OpenCode v2 text arrived through polling instead of streaming.
+`bridge/events.mjs` now normalizes both protocols (`session.text.delta`,
+`session.text.ended`, `session.tool.*`, `session.execution.*`, plus the v1 shapes)
+into a small set of pane-safe events; unknown upstream types are dropped. The mock
+can emit the v2 protocol with `MOCK_EVENT_PROTOCOL=v2`, and `npm run test:events`
+plus the bridge v2 scenario cover the mapping. Polling remains the completion
+authority, so a dropped or silent stream still finishes the turn.
 
 ## Recommendation
 

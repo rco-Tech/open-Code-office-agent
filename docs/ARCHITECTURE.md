@@ -48,6 +48,7 @@
 | `src/format.js` | Native sheet formatter that does not call the model. | Deterministic. |
 | `src/history.js` | Per-workbook checkpoints in IndexedDB, with an in-memory fallback. | Local browser storage. |
 | `bridge/server.mjs` | HTTPS static server, API proxy, SSE/polling, token/origin checks, session sandbox. | Local trusted code; holds the OpenCode service password in memory. |
+| `bridge/events.mjs` | Normalize OpenCode v1/v2 SSE events into the pane's event set. | Deterministic; drops unknown types. |
 | `bridge/opencode-service.mjs` | Discover the service, authenticate, create the managed workspace and policy. | Local trusted code. |
 | OpenCode service | Runs the model session and provider calls. | Trusted locally, but the model output is untrusted. |
 | Model provider | Generates text/JSON. | Untrusted output; may be cloud-hosted. |
@@ -76,9 +77,11 @@
    - optionally switches agent (`POST /api/session/{id}/agent`);
    - sends `POST /api/session/{id}/prompt` with text, files, and skill attachments.
 6. **Stream.** The bridge opens `/api/event`, filters events for the session, and
-   forwards deltas/text/tool/error/completion to the pane over `/api/events`. A
-   polling loop reads `GET /api/session/{id}/message` so a dropped stream still
-   produces a final answer.
+   normalizes them (`bridge/events.mjs`) so both v1 `message.part.updated` and v2
+   `session.text.delta` / `session.tool.*` / `session.execution.*` become the same
+   small set of pane events. A polling loop reads
+   `GET /api/session/{id}/message` and stays the authority that finishes the turn, so
+   a dropped or silent stream still produces a final answer.
 7. **Plan review.** If the reply contains a JSON plan, `plan.js` validates every
    operation, resolves exact sheets/ranges, estimates affected cells, checks for
    unsupported or unbounded operations, and renders a review panel.
@@ -181,6 +184,7 @@ operations are unchecked by default and never auto-applied.
 | `test-starter` | Packaged and runtime starter workbook reference matches the manifest. |
 | `test-sandbox` | Managed config is created, deny-all, and stale configs are overwritten. |
 | `test-audit` | Metadata redaction, opt-in full bodies, rotation, clear, and legacy record compatibility. |
+| `test-events` | Upstream v1/v2 event normalization, unknown-type rejection, and session id extraction. |
 | `test-bridge` | Discovery, auth, v1 refusal, sandbox mismatch, SSE/polling, HTTP hardening, audit HTTP contract. |
 | `test-pane` | Real pane code in jsdom against fake Excel and a mock OpenCode. |
 | `test-regress` | Targeted regressions from upstream. |

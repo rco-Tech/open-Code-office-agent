@@ -713,6 +713,8 @@
       scroll();
     } else if (evt.type === "tool") {
       $("activity").textContent = "Using tool: " + (evt.name || "tool");
+    } else if (evt.type === "status") {
+      $("activity").textContent = evt.text || "Working…";
     } else if (evt.type === "permission") {
       banner("OpenCode asked to use \"" + (evt.tool || "a tool") + "\" - blocked by the workspace permissions.", "err");
     } else if (evt.type === "retry") {

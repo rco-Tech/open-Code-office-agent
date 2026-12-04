@@ -93,6 +93,7 @@ npm run test:bridge    # discovery, auth, sandbox, SSE, HTTP hardening, audit AP
 npm run test:pane      # real pane code in jsdom against fake Excel + mock OpenCode
 npm run test:sandbox   # managed workspace config is deny-all and cannot go stale
 npm run test:audit     # metadata redaction, full opt-in, rotation, clear
+npm run test:events    # v1/v2 upstream event normalization
 npm run test:starter   # starter workbook matches manifest id/version
 npm run verify         # npm test + manifest validation
 ```
@@ -103,7 +104,9 @@ Then run `npm run test:starter`.
 ## Test architecture and isolation
 
 The tests are offline. They spawn:
-- `tools/mock-opencode.mjs` for v2 behavior;
+- `tools/mock-opencode.mjs` for v2 behavior; the default emits the v1 event shapes
+  and `MOCK_EVENT_PROTOCOL=v2` emits `session.text.delta`, `session.tool.*`, and
+  `session.execution.*`;
 - `tools/mock-opencode-v1.mjs` to prove v1 sessions are refused;
 - the real bridge on a test port;
 - a jsdom document for the real pane code.

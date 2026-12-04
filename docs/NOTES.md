@@ -1,8 +1,8 @@
 # Working notes
 
-**Setup date:** 2026-12-03  
-**Folder:** `C:\Projects\openCode office agent`  
-**Baseline:** `analystsandeep/opencode-excel-addon` v1.2.0, commit `71fb0b1` (MIT)  
+**Setup date:** 2026-12-03
+**Folder:** `C:\Projects\openCode office agent`
+**Baseline:** `analystsandeep/opencode-excel-addon` v1.2.0, commit `71fb0b1` (MIT)
 **Fork version:** 0.1.0
 
 ## What changed from upstream
@@ -54,15 +54,17 @@
 
 - `npm run test:sandbox`: 9/9.
 - `npm run test:audit`: 55/55.
-- `npm run test:bridge`: 96/96.
+- `npm run test:events`: 42/42.
+- `npm run test:bridge`: 102/102.
 - `npm run test:starter`: 7/7.
 - `npm run test:pane`: all pane tests passed.
-- Full `npm test`: passed. Key counts: `test-bridge` 96/96, `test-audit` 55/55,
-  `test-sandbox` 9/9, `test-starter` 7/7, `test-pane` all passed, `test-regress`
-  16/16, `test-ux` 16/16, plus the unit and formatter suites.
+- Full `npm test`: passed. Key counts: `test-bridge` 102/102, `test-audit` 55/55,
+  `test-events` 42/42, `test-sandbox` 9/9, `test-starter` 7/7, `test-pane` all
+  passed, `test-regress` 16/16, `test-ux` 16/16, plus the unit and formatter suites.
 - `npm run verify`: passed (tests + manifest validation).
-- Current branch: `feat/audit-redaction` (metadata-only audit records, full-content
-  opt-in, ~5 MB rotation, and Clear audit log).
+- Current branch: `feat/v2-sse-events` (v2 SSE event handling), stacked on
+  `feat/audit-redaction` (metadata-only audit records, full-content opt-in, ~5 MB
+  rotation, Clear audit log).
 - Not yet tested against a real Excel host in this folder. The manual smoke test is
   in `docs/DEVELOPMENT.md`.
 
@@ -89,9 +91,10 @@ The repo has an `upstream` remote to the original project for reference. Add you
 3. ~~**Redact audit bodies by default.**~~ Done: metadata-only v2 records,
    `AUDIT_CONTENT=full` opt-in, ~5 MB rotation to `audit.log.1`, and a confirmed
    **Clear audit log** action. See ADR-011.
-4. **Add v2 SSE handling.** The bridge still expects v1 `message.part.updated`
-   events. Handle `session.text.delta`, `session.text.ended`, `session.tool.*`, and
-   `session.execution.*`; keep polling.
+4. ~~**Add v2 SSE handling.**~~ Done: `bridge/events.mjs` normalizes
+   `session.text.delta`, `session.text.ended`, `session.tool.*`,
+   `session.execution.*`, and the v1 shapes into pane-safe events; polling remains
+   the completion authority. `MOCK_EVENT_PROTOCOL=v2` exercises the new path.
 5. **Write the typed plan schema.** Replace the free-form JSON parser with a schema
    and golden tests. This is the biggest correctness win.
 
@@ -116,8 +119,9 @@ The repo has an `upstream` remote to the original project for reference. Add you
 
 ## Known issues
 
-- OpenCode v2 SSE event names are not handled; the polling fallback saves the final
-  answer but streaming may be chunky.
+- The plan parser still accepts a free-form JSON reply and validates it after
+  `JSON.parse`; unknown fields are ignored rather than rejected. See M2 in
+  `ROADMAP.md`.
 - `AUDIT_CONTENT=full` stores prompt and response bodies in plaintext by explicit
   operator opt-in; the default audit log stores metadata only.
 - Audit retention is size-based, not time-based.

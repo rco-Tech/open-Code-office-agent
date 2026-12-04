@@ -14,6 +14,9 @@ const PORT = Number(process.env.PORT || 28894);
 const PASSWORD = process.env.MOCK_PASSWORD || "testpw";
 const SESSION = "ses_mock_1";
 const DELAY = Number(process.env.MOCK_DELAY || 40);
+// "v2" emits session.text.delta / session.tool.* / session.execution.*;
+// "v1" (default) emits message.part.updated so the legacy path stays covered.
+const EVENT_PROTOCOL = process.env.MOCK_EVENT_PROTOCOL === "v2" ? "v2" : "v1";
 
 const ANSWER = [
   "Here is a formula that flags duplicates in column B:\n\n",
@@ -95,6 +98,39 @@ function broadcast(event) {
       subscribers.delete(res);
     }
   }
+}
+
+// The same turn, emitted in whichever protocol the test asked for.
+function emitTextDelta(piece, full) {
+  if (EVENT_PROTOCOL === "v2") {
+    broadcast({ type: "session.text.delta", properties: { sessionID: SESSION, delta: piece } });
+    return;
+  }
+  broadcast({
+    type: "message.part.updated",
+    properties: { sessionID: SESSION, delta: piece, part: { type: "text", sessionID: SESSION, text: full } },
+  });
+}
+
+function emitTextEnded(full) {
+  if (EVENT_PROTOCOL !== "v2") return;
+  broadcast({ type: "session.text.ended", properties: { sessionID: SESSION, text: full } });
+}
+
+function emitTool(name, state) {
+  if (EVENT_PROTOCOL === "v2") {
+    broadcast({ type: `session.tool.${state}`, properties: { sessionID: SESSION, tool: name, state: { status: state } } });
+    return;
+  }
+  broadcast({
+    type: "message.part.updated",
+    properties: { sessionID: SESSION, part: { type: "tool", sessionID: SESSION, tool: name, state: { status: state } } },
+  });
+}
+
+function emitExecution(state) {
+  if (EVENT_PROTOCOL !== "v2") return;
+  broadcast({ type: `session.execution.${state}`, properties: { sessionID: SESSION, executionID: "exe_mock_1" } });
 }
 
 function authorized(req) {
@@ -255,16 +291,18 @@ const server = http.createServer(async (req, res) => {
 
     // Stream the canned answer with deltas, then go idle.
     (async () => {
+      emitExecution("started");
+      emitTool("read", "started");
       for (const chunk of ANSWER) {
         for (const piece of chunk.match(/[\s\S]{1,18}/g)) {
           await new Promise((r) => setTimeout(r, DELAY));
           assistantText += piece;
-          broadcast({
-            type: "message.part.updated",
-            properties: { sessionID: SESSION, delta: piece, part: { type: "text", sessionID: SESSION, text: assistantText } },
-          });
+          emitTextDelta(piece, assistantText);
         }
       }
+      emitTool("read", "completed");
+      emitTextEnded(assistantText);
+      emitExecution("completed");
       await new Promise((r) => setTimeout(r, 300));
       assistantCompleted = Date.now();
       phase = 0;

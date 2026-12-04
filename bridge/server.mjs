@@ -25,6 +25,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { ensureCertificatesAreInstalled, generateCertificates } from "office-addin-dev-certs";
 import { discoverService, authHeaders, ensureWorkspace, workspaceDir } from "./opencode-service.mjs";
 import { appendAuditRecord, auditInfo, clearAuditLog, configureAudit, readAuditLog } from "./audit.mjs";
+import { eventSessionID, translateEvent } from "./events.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -302,6 +303,52 @@ function emitRetry(turn, retry) {
   const message = retry.error?.message || retry.message || "Retrying";
   turn.lastError = message;
   emit(turn, { type: "retry", attempt, message });
+}
+
+/**
+ * Apply one normalized upstream event to the turn and fan it out to listeners.
+ * Text shorter than what we already have is ignored unless the event is final,
+ * so an out-of-order v1 snapshot cannot rewind the answer.
+ *
+ * Completion is still decided by the polling reconciler. v2 events make the
+ * stream responsive (and let `session.idle` shorten the wait) without adding a
+ * second, racing way to finish a turn.
+ */
+function applyTurnEvent(turn, event) {
+  if (!event) return;
+  if (event.type === "delta") {
+    if (!event.delta) return;
+    turn.text += event.delta;
+    turn.lastChange = Date.now();
+    return emit(turn, { type: "delta", delta: event.delta });
+  }
+  if (event.type === "text") {
+    if (!event.final && event.text.length < turn.text.length) return;
+    turn.text = event.text;
+    turn.lastChange = Date.now();
+    return emit(turn, { type: "text", text: event.text });
+  }
+  if (event.type === "tool") {
+    turn.lastChange = Date.now();
+    return emit(turn, { type: "tool", name: event.name, state: event.state });
+  }
+  if (event.type === "status") {
+    return emit(turn, { type: "status", text: event.text, state: event.state });
+  }
+  if (event.type === "permission") {
+    return emit(turn, { type: "permission", tool: event.tool });
+  }
+  if (event.type === "retry") {
+    return emitRetry(turn, event.retry);
+  }
+  if (event.type === "error") {
+    turn.lastError = event.message;
+    return emit(turn, { type: "error", message: event.message });
+  }
+  if (event.type === "idle") {
+    turn.idleSeen = true;
+    turn.lastChange = turn.lastChange || Date.now();
+  }
 }
 
 /* ------------------------------------------------------------------- routing */
@@ -751,11 +798,6 @@ async function handleApi(req, res, url) {
 
 /* --------------------------------------------------- upstream SSE + fallback */
 
-function sessionOfEvent(evt) {
-  const p = evt?.properties || {};
-  return p.sessionID || p.sessionId || p.part?.sessionID || p.info?.sessionID || p.message?.sessionID || null;
-}
-
 function startUpstreamStream(sessionID, turn) {
   let stopped = false;
   let attempt = 0;
@@ -797,50 +839,8 @@ function startUpstreamStream(sessionID, turn) {
             } catch {
               continue;
             }
-            if (sessionOfEvent(evt) !== sessionID) continue;
-            const props = evt.properties || {};
-            const type = evt.type || "";
-
-            if (type === "message.part.updated") {
-              const part = props.part || {};
-              if (props.delta) {
-                turn.text += props.delta;
-                turn.lastChange = Date.now();
-                emit(turn, { type: "delta", delta: props.delta });
-              } else if (part.type === "text" && typeof part.text === "string") {
-                if (part.text.length >= turn.text.length) {
-                  turn.text = part.text;
-                  turn.lastChange = Date.now();
-                  emit(turn, { type: "text", text: part.text });
-                }
-              } else if (part.type === "tool") {
-                emit(turn, { type: "tool", name: part.tool || part.name || "tool", state: part.state?.status || "" });
-              }
-            } else if (type === "message.updated") {
-              const info = props.info || props.message || {};
-              if (isAssistantMessage(info)) {
-                if (info.error?.message) {
-                  turn.lastError = info.error.message;
-                  emit(turn, { type: "error", message: turn.lastError });
-                }
-                if (info.retry) emitRetry(turn, info.retry);
-              }
-            } else if (type.includes("retry")) {
-              emitRetry(turn, props.retry || props);
-            } else if (type === "permission.asked") {
-              const perm = props.permission || props;
-              emit(turn, { type: "permission", tool: perm?.tool || perm?.pattern || "tool" });
-            } else if (type === "session.error" || type === "message.error") {
-              const message = props.error?.message || props.message || "OpenCode reported an error";
-              turn.lastError = message;
-              emit(turn, { type: "error", message });
-            } else if (type === "session.idle" || type === "session.status") {
-              const status = props.status || (type === "session.idle" ? "idle" : "");
-              if (status === "idle") {
-                turn.idleSeen = true;
-                turn.lastChange = turn.lastChange || Date.now();
-              }
-            }
+            if (eventSessionID(evt) !== sessionID) continue;
+            for (const event of translateEvent(evt)) applyTurnEvent(turn, event);
           }
         }
       } catch {

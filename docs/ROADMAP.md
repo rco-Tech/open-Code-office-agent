@@ -32,7 +32,7 @@ call and a managed session location.
 
 - [x] Redact audit bodies by default; add rotation and “clear audit log.”
 - [ ] Label normal workbook samples as untrusted data in the prompt.
-- [ ] Handle OpenCode v2 SSE events (`session.text.delta`, `session.tool.*`,
+- [x] Handle OpenCode v2 SSE events (`session.text.delta`, `session.tool.*`,
       `session.execution.*`); keep polling as fallback.
 - [ ] Update `office-addin-dev-certs` or replace it to clear the `node-forge`/`uuid`
       advisories.
