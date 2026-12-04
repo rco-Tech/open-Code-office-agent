@@ -33,7 +33,9 @@ traffic is:
 - The bridge, task pane, plan executor, and Office.js writes.
 - Chat transcripts in browser storage (per workbook, up to 20 tabs).
 - Change checkpoints in IndexedDB (with an in-memory fallback).
-- `workspace/audit.log` (prompts, responses, plans, applies) in plaintext.
+- `workspace/audit.log` and `audit.log.1` — metadata-only by default. Prompt and
+  response bodies are stored only when the operator explicitly sets
+  `AUDIT_CONTENT=full`.
 - Attachments in `workspace/.attachments` (up to 25 MB each).
 - The managed workspace config.
 
@@ -45,13 +47,19 @@ traffic is:
 | **Selection checkbox** off | The selected cells are not included. |
 | **Read-only mode** | No workbook writes; analysis only. |
 | **Local model** | Keeps model inference on the machine (assuming the provider is local). |
+| **Metadata-only audit (default)** | The audit log stores event types, hashed IDs, model IDs, counts, and outcomes, not prompt/response text, cell values, formulas, sheet names, ranges, or attachment names. |
+| **Clear audit log** | Settings → Clear audit log (or `DELETE /api/audit`) removes both `audit.log` and `audit.log.1` after confirmation. |
 | `@range` / `@search` / `@trace` / `@comments` | Explicit, bounded reads; inspect before sending. |
-| Clear browser storage / delete `workspace/audit.log` | Removes local transcripts/checkpoints/audit records. |
+| Clear browser storage / clear the audit log | Removes local transcripts/checkpoints/audit records. |
 | Delete `workspace/.attachments` | Removes uploaded attachment copies. |
 
 ## Known gaps
 
-- Audit log bodies are plaintext and unbounded. Redaction/rotation is an open item.
+- `AUDIT_CONTENT=full` stores prompt and response bodies in plaintext. Storage is
+  bounded by rotation, but the content is sensitive. Use it only with a test
+  workbook.
+- Audit retention is bounded by size (about 10 MB total), not by time. There is no
+  automatic time-based expiry or central export yet.
 - Attachments remain until removed or the workspace is cleared.
 - The pane does not have a one-click “delete all local data” action yet.
 - The model provider's handling is outside this project's control.

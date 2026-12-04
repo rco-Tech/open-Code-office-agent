@@ -77,7 +77,9 @@ launcher does not need administrator rights.
 - Workbook content is untrusted; prompt injection can influence the model's answer or
   plan, though it cannot use tools.
 - Structural edits and object changes are not add-in-undoable.
-- The local audit log stores prompts and responses in plaintext.
+- The local audit log is metadata-only by default; prompt and response bodies require
+  the explicit `AUDIT_CONTENT=full` opt-in and are not recommended for confidential
+  workbooks.
 - No AppSource, SSO, RBAC, DLP, or tenant administration.
 - No web research, MCP, skills, or subagents in this hardened build.
 

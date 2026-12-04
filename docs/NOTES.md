@@ -36,6 +36,11 @@
 - Removed the “Web research” quick action because web tools are denied.
 - Test workspaces are isolated with `OPENCODE_OFFICE_WORKSPACE`.
 - Added `test-sandbox` and sandbox-escape tests; v1 is now expected to be refused.
+- Audit records are metadata-only by default (event type, timestamp, hashed
+  session/request IDs, model IDs, counts, outcome, byte/char counts). Prompt and
+  response bodies require `AUDIT_CONTENT=full`.
+- `audit.log` rotates at about 5 MB to `audit.log.1`; at most two files are kept.
+- Added `DELETE /api/audit` and a **Clear audit log** action with confirmation.
 
 ### Documentation
 
@@ -48,14 +53,16 @@
 ## Current state
 
 - `npm run test:sandbox`: 9/9.
-- `npm run test:bridge`: 68/68.
+- `npm run test:audit`: 55/55.
+- `npm run test:bridge`: 96/96.
 - `npm run test:starter`: 7/7.
 - `npm run test:pane`: all pane tests passed.
-- Full `npm test`: passed. Key counts: `test-bridge` 68/68, `test-sandbox` 9/9,
-  `test-starter` 7/7, `test-pane` all passed, `test-regress` 16/16, `test-ux` 16/16,
-  plus the unit and formatter suites.
+- Full `npm test`: passed. Key counts: `test-bridge` 96/96, `test-audit` 55/55,
+  `test-sandbox` 9/9, `test-starter` 7/7, `test-pane` all passed, `test-regress`
+  16/16, `test-ux` 16/16, plus the unit and formatter suites.
 - `npm run verify`: passed (tests + manifest validation).
-- Baseline commit: initial commit on `main` (see `git log`).
+- Current branch: `feat/audit-redaction` (metadata-only audit records, full-content
+  opt-in, ~5 MB rotation, and Clear audit log).
 - Not yet tested against a real Excel host in this folder. The manual smoke test is
   in `docs/DEVELOPMENT.md`.
 
@@ -79,8 +86,9 @@ The repo has an `upstream` remote to the original project for reference. Add you
    button, session location, and a simple read-only question.
 2. **Run the manual smoke test** in `docs/DEVELOPMENT.md`. Record failures in
    `docs/NOTES.md` or a GitHub issue.
-3. **Redact audit bodies by default.** The audit log currently stores prompts and
-   responses in plaintext. Add a metadata-only mode and a “clear audit log” action.
+3. ~~**Redact audit bodies by default.**~~ Done: metadata-only v2 records,
+   `AUDIT_CONTENT=full` opt-in, ~5 MB rotation to `audit.log.1`, and a confirmed
+   **Clear audit log** action. See ADR-011.
 4. **Add v2 SSE handling.** The bridge still expects v1 `message.part.updated`
    events. Handle `session.text.delta`, `session.text.ended`, `session.tool.*`, and
    `session.execution.*`; keep polling.
@@ -98,8 +106,9 @@ The repo has an `upstream` remote to the original project for reference. Add you
   require an explicit opt-in? Current code allows whatever OpenCode exposes.
 - **Distribution.** Internal sideload, internal catalog, or AppSource? AppSource
   certification is a large project.
-- **Audit retention.** How long should prompts/plans be kept? Are workbook excerpts
-  allowed at rest?
+- **Audit retention.** Storage is now size-bounded (about 10 MB across two files) and
+  metadata-only by default. Should retention also be time-based, and is a central
+  audit export needed?
 - **Tool policy.** Is “no web research at all” acceptable for v1, or is a narrow
   allowlist (e.g., SEC/EDGAR or a company knowledge base) needed?
 - **Formula correctness.** Do you need a deterministic evaluator, or is
@@ -109,7 +118,9 @@ The repo has an `upstream` remote to the original project for reference. Add you
 
 - OpenCode v2 SSE event names are not handled; the polling fallback saves the final
   answer but streaming may be chunky.
-- Audit log is plaintext and unbounded.
+- `AUDIT_CONTENT=full` stores prompt and response bodies in plaintext by explicit
+  operator opt-in; the default audit log stores metadata only.
+- Audit retention is size-based, not time-based.
 - `office-addin-dev-certs` pulls `node-forge`/`uuid` advisories (moderate).
 - No real-Excel CI; host quirks remain manual.
 - The pane is a 139 KB single file; refactor before adding many features.
@@ -161,6 +172,7 @@ C:\Projects\openCode office agent\
 ├─ OpenCode Office Agent.xlsx  starter workbook
 ├─ bridge/
 │  ├─ server.mjs
+│  ├─ audit.mjs
 │  └─ opencode-service.mjs
 ├─ src/
 │  ├─ taskpane.html

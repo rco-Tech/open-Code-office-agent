@@ -4,6 +4,34 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 semantic versioning once it reaches 1.0.
 
+## [Unreleased]
+
+### Added
+
+- Metadata-only audit records by default: event type, timestamp, SHA-256-derived
+  session/request identifiers, model provider/id, operation and result counts,
+  success/failure, and character/byte counts.
+- `AUDIT_CONTENT=full` opt-in that stores the original audit payload. This is a
+  privacy tradeoff and is not recommended for confidential workbooks.
+- Audit rotation at about 5 MB (`AUDIT_MAX_BYTES`) from `audit.log` to
+  `audit.log.1`; at most two files are kept and a single record is capped at
+  256 KB.
+- `DELETE /api/audit` and a **Clear audit log** action in pane settings with a
+  confirmation prompt.
+- `npm run test:audit` plus bridge and pane coverage for redaction, rotation,
+  clear, and opt-in full content.
+
+### Changed
+
+- Audit record format is v2. Pre-v2 records remain readable and are not rewritten.
+- The pane now sends a per-turn request identifier; the bridge stores only its
+  SHA-256-derived hash.
+
+### Security
+
+- Closed the `docs/SECURITY-MODEL.md` open item: audit bodies are no longer stored
+  by default.
+
 ## [0.1.0] — 2026-12-03
 
 Product baseline forked from
@@ -49,7 +77,7 @@ v1.2.0 (commit `71fb0b1`, MIT). See `NOTICE.md`.
 ### Known limitations
 
 - OpenCode v2 SSE event names are not fully handled; polling recovers the answer.
-- Audit log is plaintext and unbounded.
+- Audit log is plaintext and unbounded (fixed in Unreleased).
 - `office-addin-dev-certs` carries moderate `node-forge`/`uuid` advisories.
 - No real-Excel CI; manual smoke test required.
 - No code signing or update channel.

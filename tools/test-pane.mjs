@@ -288,6 +288,7 @@ async function main() {
       BRIDGE_API_TOKEN: BRIDGE_TOKEN,
       BRIDGE_SKIP_CERT_INSTALL: "1",
       OPENCODE_OFFICE_WORKSPACE: path.join(HOME, "workspace"),
+      AUDIT_CONTENT: "metadata",
       PORT: BRIDGE_PORT,
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -839,6 +840,30 @@ async function main() {
     sel.value = "auto";
     sel.dispatchEvent(new window.Event("change"));
     check("approval mode is persisted", window.localStorage.getItem("opencode.excel.approval"), "auto");
+
+    /* --- audit log is metadata-only and can be cleared -------------------- */
+    console.log("\n-- audit log privacy and clear --");
+    window.document.getElementById("btnAuditLog").click();
+    await sleep(800);
+    const auditOutput = window.document.getElementById("auditLog");
+    ok("audit log opens", !auditOutput.classList.contains("hidden"));
+    const auditText = auditOutput.textContent;
+    ok("audit log lists request events", /request/.test(auditText), auditText.slice(0, 300));
+    ok("audit log lists apply events", /apply/.test(auditText), auditText.slice(0, 300));
+    ok("audit log lists undo events", /undo/.test(auditText), auditText.slice(0, 300));
+    ok("audit log is labelled metadata-only", /Metadata-only audit/.test(auditText), auditText.slice(0, 300));
+    for (const secret of ["flag duplicates", "Sheet1!A1", "Update two cells", "Before", "SafePlan"]) {
+      ok("audit display omits " + JSON.stringify(secret), !auditText.includes(secret), auditText.slice(0, 400));
+    }
+    Object.defineProperty(window, "confirm", { value: () => true, configurable: true });
+    window.document.getElementById("btnClearAudit").click();
+    await sleep(700);
+    ok("clear audit confirms and succeeds", /Audit log cleared/.test(window.document.getElementById("banner").textContent), window.document.getElementById("banner").textContent);
+    check("audit output is reset", window.document.getElementById("auditLog").textContent, "(no audit entries yet)");
+    const auditAfterClear = await (
+      await fetch(`${BASE}/api/audit?limit=10`, { headers: { "x-opencode-excel-token": BRIDGE_TOKEN } })
+    ).json();
+    check("bridge audit is empty after clear", auditAfterClear.entries, []);
 
     const chip = window.document.querySelector('.chip[data-action="clean"]');
     chip.click();

@@ -1,8 +1,8 @@
 # Upstream audit — `analystsandeep/opencode-excel-addon` v1.2.0
 
-**Audit date:** 2026-12-03  
-**Upstream tag:** `v1.2.0` (annotated tag; commit `71fb0b1`)  
-**License:** MIT  
+**Audit date:** 2026-12-03
+**Upstream tag:** `v1.2.0` (annotated tag; commit `71fb0b1`)
+**License:** MIT
 **Scope:** launcher, bridge, task-pane code, manifest, CI, tests, starter workbook,
 release metadata, and dependencies.
 
@@ -101,6 +101,9 @@ prototype and to verify the security claims yourself.
 ### F5 — Local data handling needs a policy (medium impact, privacy)
 
 - `workspace/audit.log` stores prompts and model responses in plaintext JSONL.
+  **Fixed in this fork:** records are metadata-only by default, rotate at about
+  5 MB, and can be cleared from Settings; see
+  [SECURITY-MODEL.md](SECURITY-MODEL.md).
 - Workbook samples are sent to whichever model provider is selected in OpenCode.
   "Local" means no hosted add-in backend, not "no cloud model".
 - The bridge token is injected into the task-pane HTML, which any local process can
@@ -108,8 +111,9 @@ prototype and to verify the security claims yourself.
   can also read the OpenCode service password from disk.
 
 **Follow-up for the product:** redact audit bodies by default, rotate logs, and
-document provider data handling. Do not treat the bridge token as a secret against
-local processes.
+document provider data handling. **Done in this fork:** metadata-only default,
+`AUDIT_CONTENT=full` opt-in, rotation, and a clear action. Do not treat the bridge
+token as a secret against local processes.
 
 ### F6 — v2 streaming compatibility was unproven (low impact, reliability)
 

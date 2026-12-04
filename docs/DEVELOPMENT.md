@@ -72,6 +72,14 @@ The pane is plain scripts loaded in order by `taskpane.html`:
 
 There is no bundler. Keep the load order when adding files.
 
+### Audit log debugging
+
+The default audit record is metadata-only. To inspect prompt/response bodies while
+debugging, start the bridge with `AUDIT_CONTENT=full`, reproduce the turn, then
+restart the bridge without it. Full mode writes workbook text to
+`workspace/audit.log`; use a test workbook, not a confidential one. Rotation keeps
+the active file and one previous file; **Clear audit log** in Settings removes both.
+
 ## Commands
 
 ```powershell
@@ -81,9 +89,10 @@ npm run unsideload     # remove the registration
 npm run validate       # validate the Office manifest
 npm run sync:starter   # sync the bundled xlsx reference to manifest id/version
 npm test               # all offline suites
-npm run test:bridge    # discovery, auth, sandbox, SSE, HTTP hardening
+npm run test:bridge    # discovery, auth, sandbox, SSE, HTTP hardening, audit API
 npm run test:pane      # real pane code in jsdom against fake Excel + mock OpenCode
 npm run test:sandbox   # managed workspace config is deny-all and cannot go stale
+npm run test:audit     # metadata redaction, full opt-in, rotation, clear
 npm run test:starter   # starter workbook matches manifest id/version
 npm run verify         # npm test + manifest validation
 ```
@@ -124,7 +133,9 @@ Use a **copy** of a non-sensitive workbook. Keep the bridge window visible.
 8. **Sandbox.** Ask the model to run a shell command or read a file. Confirm no tool
    call occurs. Check the bridge log and the OpenCode session; the workspace must be
    `%LOCALAPPDATA%\OpenCodeExcel\workspace`, not your project.
-9. **Audit.** Open `/audit` in the pane. Confirm request/apply/undo records exist.
+9. **Audit.** Open `/audit` in the pane. Confirm request/apply/undo records exist
+   and show metadata (event type, counts, hashed IDs) rather than prompt or sheet
+   text. Click **Clear audit log**, confirm, and verify the output resets.
 10. **Restart.** Close Excel, reopen a workbook, and confirm the add-in button and
     recent checkpoints behave as documented.
 

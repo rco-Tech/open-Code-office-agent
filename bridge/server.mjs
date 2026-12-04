@@ -24,6 +24,7 @@ import crypto from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ensureCertificatesAreInstalled, generateCertificates } from "office-addin-dev-certs";
 import { discoverService, authHeaders, ensureWorkspace, workspaceDir } from "./opencode-service.mjs";
+import { appendAuditRecord, auditInfo, clearAuditLog, configureAudit, readAuditLog } from "./audit.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -389,13 +390,28 @@ async function handleApi(req, res, url) {
 
   // ---- audit log (local only, does not need OpenCode) ---------------------
   if (pathname === "/api/audit" && req.method === "GET") {
-    var limit = Number(url.searchParams.get("limit") || 200);
-    return sendJson(res, 200, { entries: readAuditLog(limit) });
+    var limit = Math.max(1, Math.min(1000, Number(url.searchParams.get("limit")) || 200));
+    return sendJson(res, 200, {
+      entries: readAuditLog(limit),
+      contentMode: auditInfo().contentMode,
+      maxBytes: auditInfo().maxBytes,
+    });
   }
   if (pathname === "/api/audit" && req.method === "POST") {
     var body = await readBody(req);
-    appendAuditLog(body);
-    return sendJson(res, 200, { ok: true });
+    if (!body || typeof body !== "object" || Array.isArray(body) || typeof body.type !== "string" || !body.type.trim()) {
+      return sendJson(res, 400, { error: "An audit record needs a non-empty string type" });
+    }
+    if (body.type.length > 64) return sendJson(res, 400, { error: "Audit event type is too long" });
+    appendAuditRecord(body);
+    return sendJson(res, 200, { ok: true, contentMode: auditInfo().contentMode });
+  }
+  if (pathname === "/api/audit" && req.method === "DELETE") {
+    var cleared = clearAuditLog();
+    if (cleared.errors.length) {
+      return sendJson(res, 500, { error: "Could not clear every audit file", details: cleared.errors });
+    }
+    return sendJson(res, 200, { ok: true, removed: cleared.removed });
   }
 
   // ---- attachments (stored only in the locked scratch workspace) ----------
@@ -949,37 +965,18 @@ function serveStatic(req, res, url) {
 
 /* -------------------------------------------------------------- audit log */
 
-var AUDIT_PATH = null;
-
-function readAuditLog(limit) {
-  try {
-    if (!AUDIT_PATH || !fs.existsSync(AUDIT_PATH)) return [];
-    var lines = fs.readFileSync(AUDIT_PATH, "utf8").split("\n").filter(function (l) { return l.length > 0; });
-    var out = [];
-    var start = Math.max(0, lines.length - limit);
-    for (var i = start; i < lines.length; i++) {
-      try { out.push(JSON.parse(lines[i])); } catch { /* skip corrupt line */ }
-    }
-    return out;
-  } catch {
-    return [];
-  }
-}
-
-function appendAuditLog(record) {
-  try {
-    if (!AUDIT_PATH) return;
-    fs.appendFileSync(AUDIT_PATH, JSON.stringify(record) + "\n", "utf8");
-  } catch (err) {
-    console.warn("[audit] " + err.message);
-  }
-}
+// Storage lives in bridge/audit.mjs. The bridge configures it at startup so
+// records are metadata-only unless the operator opts into AUDIT_CONTENT=full.
 
 /* ------------------------------------------------------------------- startup */
 
 async function main() {
   workspace = ensureWorkspace();
-  AUDIT_PATH = path.join(workspace, "audit.log");
+  const audit = configureAudit({
+    workspace,
+    contentMode: process.env.AUDIT_CONTENT,
+    maxBytes: process.env.AUDIT_MAX_BYTES,
+  });
   attachmentDir = path.join(workspace, ".attachments");
   fs.mkdirSync(attachmentDir, { recursive: true });
 
@@ -1020,6 +1017,7 @@ async function main() {
   Task pane : ${scheme}://localhost:${PORT}/taskpane.html
   Workspace : ${workspace}
   Sandbox   : tool-less (all OpenCode tools denied)
+  Audit     : ${audit.contentMode === "full" ? "FULL CONTENT (privacy opt-in)" : "metadata only"}, ${Math.round(audit.maxBytes / 1024 / 1024 * 10) / 10} MB cap
 `);
 
     service = await discoverService();

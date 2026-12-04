@@ -44,8 +44,11 @@ streams answers over SSE                holds the password,           provider/m
   the session location before every prompt.
 - **Review before write.** Destructive and structural operations are unchecked by
   default. Read-only mode disables apply entirely.
-- **Local audit.** Prompts, plans, applies, and restores are appended to
-  `workspace/audit.log`.
+- **Private-by-default audit.** Requests, plans, applies, and restores are appended
+  to `workspace/audit.log` as metadata-only JSONL: event type, hashed session/request
+  IDs, model IDs, counts, outcome, and byte/character counts. Prompt and response
+  bodies require explicit `AUDIT_CONTENT=full`. The log rotates at about 5 MB and
+  can be cleared from Settings.
 
 The full threat model and non-goals are in [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md).
 
@@ -116,6 +119,7 @@ There is no `origin`; add one when you create the hosting repository.
 ```
 bridge/server.mjs             HTTPS static server, API proxy, SSE, session sandbox
 bridge/opencode-service.mjs   service discovery, auth, managed workspace + policy
+bridge/audit.mjs              metadata-only audit storage, rotation, clear
 src/taskpane.html             task-pane shell
 src/taskpane.js               chat, context, plans, review, audit, settings
 src/lib.js                    pure helpers (markdown, tables, A1, search/trace)
@@ -138,9 +142,10 @@ samples/audit-sample/         upstream demo audit output (fixture data)
 | `npm run unsideload` | Remove the add-in registration. |
 | `npm run validate` | Validate the Office manifest. |
 | `npm test` | Run all offline test suites. |
-| `npm run test:bridge` | Discovery, auth, sandbox, SSE, HTTP hardening. |
+| `npm run test:bridge` | Discovery, auth, sandbox, SSE, HTTP hardening, audit API. |
 | `npm run test:pane` | Real pane code in jsdom against a fake Excel + mock OpenCode. |
 | `npm run test:sandbox` | Managed workspace config is created and cannot go stale. |
+| `npm run test:audit` | Metadata redaction, full opt-in, rotation, and clear. |
 | `npm run verify` | `npm test` + manifest validation. |
 
 The suite runs offline with mock services. It does not prove behavior against a

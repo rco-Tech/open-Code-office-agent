@@ -56,6 +56,7 @@
     commandMatches: [],    /* current slash-command palette matches */
     commandIndex: 0,
     lastStatus: null,       /* latest bridge status shown in header/settings */
+    requestID: null,        /* hashed by the bridge; correlates request/response audit events */
   };
 
   var MODEL_KEY = "opencode.excel.model";
@@ -199,6 +200,21 @@
     if (!input) return;
     input.style.height = "auto";
     input.style.height = Math.min(96, Math.max(40, input.scrollHeight || 40)) + "px";
+  }
+
+  function newRequestID() {
+    if (typeof crypto !== "undefined" && crypto && typeof crypto.randomUUID === "function") {
+      return crypto.randomUUID();
+    }
+    var bytes = new Uint8Array(16);
+    if (typeof crypto !== "undefined" && crypto && typeof crypto.getRandomValues === "function") {
+      crypto.getRandomValues(bytes);
+    } else {
+      for (var i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    var hex = "";
+    for (var j = 0; j < bytes.length; j++) hex += ("0" + bytes[j].toString(16)).slice(-2);
+    return hex;
   }
 
   /* ---------------------------------------------------------------- bridge */
@@ -912,6 +928,7 @@
     scroll();
 
     audit("response", { text: answerText, error: errorText });
+    state.requestID = null;
   }
 
   function makeButton(label, handler) {
@@ -2370,6 +2387,7 @@
     state.wantsPlan = false;
     beginAssistant();
     state.fallbackAttempted = false;
+    state.requestID = newRequestID();
     state.currentPromptRequest = {
       sessionID: state.sessionID,
       text: prompt,
@@ -2644,6 +2662,7 @@
       state.currentPlan = null;
       state.planJson = null;
       state.currentPromptRequest = null;
+      state.requestID = null;
       state.fallbackAttempted = false;
       state.transcriptRecord = null;
       hidePreview();
@@ -2673,6 +2692,7 @@
         method: "POST",
         body: JSON.stringify({
           sessionID: state.sessionID,
+          requestID: state.requestID || null,
           type: type,
           at: new Date().toISOString(),
           payload: payload || {}
@@ -2697,11 +2717,50 @@
     var el = $("auditLog");
     var entries = (log && log.entries) || [];
     var lines = entries.map(function (e) {
+      if (!e || typeof e !== "object") return "(invalid audit record)";
       var when = "";
-      try { when = new Date(e.at).toLocaleTimeString(); } catch {} return when + "  " + e.type + "  " + JSON.stringify(e.payload || {}).slice(0, 200);
+      try { when = new Date(e.at).toLocaleTimeString(); } catch (err) { when = ""; }
+      if (e && e.v === 2) {
+        var bits = [e.type];
+        if (e.ok === true) bits.push("ok");
+        if (e.ok === false) bits.push("failed");
+        if (e.model && e.model.id) bits.push((e.model.provider ? e.model.provider + "/" : "") + e.model.id);
+        var counts = e.counts || {};
+        if (counts.promptChars != null) bits.push(counts.promptChars + " prompt chars");
+        if (counts.responseChars != null) bits.push(counts.responseChars + " response chars");
+        if (counts.operations != null) bits.push(counts.operations + " op(s)");
+        if (counts.results != null) bits.push((counts.resultsOk || 0) + "/" + counts.results + " ok");
+        if (counts.attachments != null) bits.push(counts.attachments + " attachment(s)");
+        if (counts.ranges != null) bits.push(counts.ranges + " range(s)");
+        if (counts.sheets != null) bits.push(counts.sheets + " sheet(s)");
+        if (e.content === "full") bits.push("full content");
+        if (e.truncated) bits.push("truncated");
+        if (e.session) bits.push(e.session.slice(0, 14) + "…");
+        return when + "  " + bits.join(" · ");
+      }
+      /* Records written before v2 remain readable but are not rewritten. */
+      return when + "  " + e.type + "  " + JSON.stringify(e.payload || {}).slice(0, 200);
     });
+    if (lines.length && log && log.contentMode === "metadata") {
+      lines.unshift("Metadata-only audit. Set AUDIT_CONTENT=full on the bridge to store prompt/response bodies.");
+    }
     el.textContent = lines.length ? lines.join("\n") : "(no audit entries yet)";
     el.classList.remove("hidden");
+  }
+
+  async function clearAuditLog() {
+    if (typeof window.confirm !== "function") {
+      return banner("This host cannot show a confirmation prompt. Clear the workspace audit files directly.", "warn");
+    }
+    if (!window.confirm("Delete the local audit log and its rotated copy? This cannot be undone.")) return;
+    try {
+      await api("/api/audit", { method: "DELETE" });
+      $("auditLog").textContent = "(no audit entries yet)";
+      $("auditLog").classList.remove("hidden");
+      banner("Audit log cleared.", "ok");
+    } catch (err) {
+      banner("Could not clear the audit log: " + err.message, "err");
+    }
   }
 
   async function loadConnections() {
@@ -3095,6 +3154,7 @@
         log.classList.add("hidden");
       }
     });
+    $("btnClearAudit").addEventListener("click", clearAuditLog);
     $("btnConnections").addEventListener("click", function () {
       var el = $("connectionsList");
       if (el.classList.contains("hidden")) loadConnections();

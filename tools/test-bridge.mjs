@@ -67,6 +67,7 @@ function startBridge(env, home) {
       BRIDGE_API_TOKEN: BRIDGE_TOKEN,
       BRIDGE_SKIP_CERT_INSTALL: "1",
       OPENCODE_OFFICE_WORKSPACE: path.join(home, "workspace"),
+      AUDIT_CONTENT: "metadata",
       PORT: BRIDGE_PORT,
       ...env,
     },
@@ -573,6 +574,139 @@ async function main() {
     ok("turn completes on a provider failure", !!done, JSON.stringify(events.map((e) => e.type)));
     ok("done carries the provider error", !!done && /503 Upstream request failed/.test(done.error || ""), JSON.stringify(done));
     ok("no text is invented", !!done && done.text === "", JSON.stringify(done));
+  });
+
+  /* 14. audit log: metadata-only default, rotation, clear ------------------ */
+  await scenario("audit: metadata only, bounded rotation, and clear", async (kill) => {
+    const home = path.join(TMP, "audit-meta");
+    fs.mkdirSync(home, { recursive: true });
+    const mock = start("mock-opencode.mjs", { PORT: MOCK_PORT, MOCK_PASSWORD: "secret" });
+    kill.push(mock);
+    await sleep(600);
+    const bridge = startBridge(
+      { OPENCODE_SERVICE_URL: MOCK_URL, OPENCODE_SERVICE_PASSWORD: "secret", AUDIT_MAX_BYTES: "4096" },
+      home
+    );
+    kill.push(bridge.proc);
+    await waitForStatus((s) => s && s.connected);
+
+    const postAudit = (record) =>
+      fetch(`${BRIDGE}/api/audit`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(record),
+      });
+
+    const secretPrompt = "AUDIT_SECRET_PROMPT payroll";
+    const requestPost = await postAudit({
+      sessionID: "ses_audit_secret",
+      requestID: "req_audit_secret",
+      type: "request",
+      at: "2026-12-04T10:00:00.000Z",
+      payload: {
+        prompt: secretPrompt,
+        selection: "SensitiveSheet!A1:B2",
+        sheets: ["SensitiveSheet"],
+        model: { providerID: "mock", id: "mock-smart" },
+        attachments: [{ name: "secret.csv", size: 42, type: "text/csv" }],
+      },
+    });
+    ok("request audit event accepted", requestPost.status === 200, `status ${requestPost.status}`);
+
+    await postAudit({
+      type: "apply",
+      sessionID: "ses_audit_secret",
+      payload: {
+        summary: "SECRET_APPLY_SUMMARY",
+        operations: [{ op: "setValues" }, { op: "addSheet" }],
+        results: [{ ok: true }, { ok: false }],
+        verification: [],
+      },
+    });
+    await postAudit({
+      type: "undo",
+      sessionID: "ses_audit_secret",
+      payload: { summary: "SECRET_UNDO_SUMMARY", operations: [{ op: "setValues" }] },
+    });
+
+    const listed = await (await fetch(`${BRIDGE}/api/audit?limit=50`)).json();
+    ok("audit reports metadata mode", listed.contentMode === "metadata", listed.contentMode);
+    const types = listed.entries.map((e) => e.type);
+    for (const type of ["request", "apply", "undo"]) {
+      ok(`bridge stores ${type} events`, types.includes(type), JSON.stringify(types));
+    }
+    const serialized = JSON.stringify(listed.entries);
+    for (const secret of [secretPrompt, "SECRET_APPLY_SUMMARY", "SECRET_UNDO_SUMMARY", "SensitiveSheet", "secret.csv", "ses_audit_secret", "req_audit_secret"]) {
+      ok("audit response omits " + JSON.stringify(secret.slice(0, 24)), !serialized.includes(secret), serialized.slice(0, 400));
+    }
+    const requestEntry = listed.entries.find((e) => e.type === "request");
+    ok("session id is hashed", /^sha256:[0-9a-f]{16}$/.test(requestEntry.session || ""), requestEntry.session);
+    ok("request id is hashed", /^sha256:[0-9a-f]{16}$/.test(requestEntry.request || ""), requestEntry.request);
+    check("request metadata counts", requestEntry.counts, {
+      promptChars: secretPrompt.length,
+      selection: 1,
+      sheets: 1,
+      attachments: 1,
+      attachmentBytes: 42,
+    });
+    const applyEntry = listed.entries.find((e) => e.type === "apply");
+    check(
+      "apply metadata counts",
+      [applyEntry.counts.operations, applyEntry.counts.results, applyEntry.counts.resultsOk, applyEntry.ok],
+      [2, 2, 1, false]
+    );
+
+    const activePath = path.join(home, "workspace", "audit.log");
+    const rotatedPath = path.join(home, "workspace", "audit.log.1");
+    ok("raw audit file omits prompt text", !fs.readFileSync(activePath, "utf8").includes(secretPrompt), fs.readFileSync(activePath, "utf8").slice(0, 300));
+
+    for (let i = 0; i < 40; i++) {
+      await postAudit({
+        type: "request",
+        sessionID: "ses_audit_secret",
+        payload: { prompt: "p".repeat(120), sheets: ["SensitiveSheet"] },
+      });
+    }
+    ok("audit rotates to audit.log.1", fs.existsSync(rotatedPath));
+    ok("active audit file is bounded", fs.statSync(activePath).size <= 4096, String(fs.statSync(activePath).size));
+    ok("rotated audit file is bounded", fs.statSync(rotatedPath).size <= 4096, String(fs.statSync(rotatedPath).size));
+
+    const clear = await fetch(`${BRIDGE}/api/audit`, { method: "DELETE" });
+    const cleared = await clear.json();
+    ok("clear succeeds", clear.status === 200 && cleared.ok === true, JSON.stringify(cleared));
+    const after = await (await fetch(`${BRIDGE}/api/audit`)).json();
+    check("clear removes all entries", after.entries, []);
+    ok("clear removes both audit files", !fs.existsSync(activePath) && !fs.existsSync(rotatedPath));
+  });
+
+  /* 15. audit log: full content is an explicit opt-in ---------------------- */
+  await scenario("audit: full-content mode is an explicit opt-in", async (kill) => {
+    const home = path.join(TMP, "audit-full");
+    fs.mkdirSync(home, { recursive: true });
+    const mock = start("mock-opencode.mjs", { PORT: MOCK_PORT, MOCK_PASSWORD: "secret" });
+    kill.push(mock);
+    await sleep(600);
+    const bridge = startBridge(
+      { OPENCODE_SERVICE_URL: MOCK_URL, OPENCODE_SERVICE_PASSWORD: "secret", AUDIT_CONTENT: "full" },
+      home
+    );
+    kill.push(bridge.proc);
+    await waitForStatus((s) => s && s.connected);
+
+    const secretPrompt = "FULL_AUDIT_SECRET";
+    const posted = await fetch(`${BRIDGE}/api/audit`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ type: "request", sessionID: "ses_full", payload: { prompt: secretPrompt } }),
+    });
+    ok("full-mode audit event accepted", posted.status === 200, `status ${posted.status}`);
+
+    const listed = await (await fetch(`${BRIDGE}/api/audit?limit=10`)).json();
+    ok("audit reports full mode", listed.contentMode === "full", listed.contentMode);
+    const entry = listed.entries.find((e) => e.type === "request");
+    check("full-content marker", entry.content, "full");
+    check("full payload is retained", entry.payload.prompt, secretPrompt);
+    ok("raw full record contains the body", fs.readFileSync(path.join(home, "workspace", "audit.log"), "utf8").includes(secretPrompt));
   });
 
   console.log(`\n${checks - failures}/${checks} checks passed`);

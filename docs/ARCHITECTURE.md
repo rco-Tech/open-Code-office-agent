@@ -86,7 +86,9 @@
    supported cell values/formulas and applies each operation through Office.js.
    Supported writes are read back and compared; drift checks block stale applies.
 9. **Audit.** The bridge appends the request/plan/apply/restore record to
-   `workspace/audit.log`.
+   `workspace/audit.log`. Records are metadata-only by default (event type, hashed
+   session/request IDs, model IDs, counts, outcome); full bodies require
+   `AUDIT_CONTENT=full`. The active file rotates at about 5 MB to `audit.log.1`.
 10. **Undo.** Supported cell writes and single-cell cell-local formatting can be
     restored from the snapshot after a post-apply drift check. Structural and object
     changes use Excel's own Undo or a backup.
@@ -165,7 +167,7 @@ operations are unchecked by default and never auto-applied.
 |---|---|---|
 | Chat tabs/transcripts | Browser storage (per workbook) | Until the user clears them |
 | Change checkpoints | IndexedDB, in-memory fallback | 30 entries; newest 8 cell snapshots restorable |
-| Audit log | `workspace/audit.log` (JSONL) | Until the user deletes it |
+| Audit log | `workspace/audit.log` + `audit.log.1` (JSONL) | Metadata only by default; rotates at ~5 MB; full bodies only with `AUDIT_CONTENT=full`; clearable from Settings |
 | Attachments | `workspace/.attachments` | Until removed by the pane or user |
 | Managed policy | `workspace/opencode.jsonc` | Rewritten every launch |
 
@@ -178,7 +180,8 @@ operations are unchecked by default and never auto-applied.
 | `test-health` | Bridge certificate and health checks. |
 | `test-starter` | Packaged and runtime starter workbook reference matches the manifest. |
 | `test-sandbox` | Managed config is created, deny-all, and stale configs are overwritten. |
-| `test-bridge` | Discovery, auth, v1 refusal, sandbox mismatch, SSE/polling, HTTP hardening. |
+| `test-audit` | Metadata redaction, opt-in full bodies, rotation, clear, and legacy record compatibility. |
+| `test-bridge` | Discovery, auth, v1 refusal, sandbox mismatch, SSE/polling, HTTP hardening, audit HTTP contract. |
 | `test-pane` | Real pane code in jsdom against fake Excel and a mock OpenCode. |
 | `test-regress` | Targeted regressions from upstream. |
 | `test-ux` | Accessibility, layout, and interaction checks. |

@@ -30,7 +30,7 @@ call and a managed session location.
 
 ### M1.1 — Remaining hardening
 
-- [ ] Redact audit bodies by default; add rotation and “clear audit log.”
+- [x] Redact audit bodies by default; add rotation and “clear audit log.”
 - [ ] Label normal workbook samples as untrusted data in the prompt.
 - [ ] Handle OpenCode v2 SSE events (`session.text.delta`, `session.tool.*`,
       `session.execution.*`); keep polling as fallback.

@@ -151,3 +151,25 @@ fails the prompt if the switch fails. The agent list is filtered to visible
 **Consequences:** Agent selection is real. A rejected agent is an error, not a silent
 fallback to a broader agent. The workspace policy still denies all tools even if the
 selected agent has allow rules.
+
+## ADR-011 — Metadata-only audit log with bounded rotation
+
+**Status:** accepted (2026-12-04)
+
+**Context:** v0.1.0 wrote full prompts, model responses, plans, cell values, sheet
+names, ranges, and attachment names to `workspace/audit.log` in plaintext and never
+rotated it. That made the local audit trail a second copy of confidential workbook
+content and an unbounded disk consumer.
+
+**Decision:** The bridge stores metadata-only v2 records by default: event type,
+timestamp, SHA-256-derived session/request IDs, provider/model IDs, operation/result
+counts, success/failure, and character/byte counts. Bodies are written only when the
+operator sets `AUDIT_CONTENT=full`. The active file rotates to `audit.log.1` at 5 MB
+(`AUDIT_MAX_BYTES`), only two files are kept, and a single record is capped at
+256 KB. `DELETE /api/audit` and the pane's **Clear audit log** action remove both
+files after confirmation. Pre-v2 records remain readable and are not rewritten.
+
+**Consequences:** Debugging a failed turn no longer shows the prompt or response
+unless full mode is explicitly enabled. That is the intended tradeoff. Full mode is
+documented as unsafe for confidential workbooks. Rotation is size-based, not
+time-based; time-based retention and central audit export remain future work.

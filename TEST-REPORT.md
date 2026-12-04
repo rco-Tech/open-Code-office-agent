@@ -5,9 +5,9 @@
 > suite. The fork adds `test-sandbox`, sandbox-escape tests, and a v1-refusal test; see
 > [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 >
-> Last verified in this fork: all suites passed, including `test-sandbox` (9/9),
-> `test-bridge` (68/68), `test-pane`, `test-regress` (16/16), and `test-ux` (16/16).
-> Re-run after any change.
+> Last verified in this fork: `npm run verify` passed, including `test-audit`
+> (55/55), `test-bridge` (96/96), `test-sandbox` (9/9), `test-pane`,
+> `test-regress` (16/16), and `test-ux` (16/16). Re-run after any change.
 
 Ran on Node 24 (Windows 11). **460 automated checks across six suites, all passing**, plus
 a live end-to-end verification against a real **OpenCode 2.1.4** service and the real task
@@ -132,7 +132,7 @@ exactly:
 10. **Two clients** on one session receive identical text
 11. **Models**: `/api/models` returns enabled models with `id` + `providerID` + `name`, hides disabled ones, rejects an unknown model, and switches the session model before prompting
 12. **Provider failure**: a real v2 `error` object is surfaced on the `done` event with no invented text
-13. **Audit log**: `POST /api/audit` appends JSONL to `workspace/audit.log`; `GET /api/audit` returns the recent entries
+13. **Audit log**: `POST /api/audit` appends metadata-only JSONL to `workspace/audit.log`; `GET /api/audit` returns recent entries; `DELETE /api/audit` clears the active and rotated files.
 14. **Native attachments**: upload, filename sanitization, invalid-base64 rejection, and removal
 15. **Access controls**: the bridge binds to loopback, injects a per-launch token into the pane,
     rejects unauthenticated API calls (including `/api/audit`), and rejects unrelated `Origin` and

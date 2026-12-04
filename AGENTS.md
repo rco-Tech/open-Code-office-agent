@@ -48,6 +48,7 @@ Read in order:
 |---|---|
 | `bridge/server.mjs` | HTTPS static server, API proxy, SSE/polling, token/origin checks, session sandbox. |
 | `bridge/opencode-service.mjs` | Service discovery, auth, managed workspace and policy. |
+| `bridge/audit.mjs` | Metadata-only audit records, rotation, and clear. |
 | `src/taskpane.js` | Chat, context, plan review, settings, audit. |
 | `src/plan.js` | Deterministic plan parsing, validation, apply, snapshots, undo. |
 | `src/lib.js` | Pure helpers. |
@@ -67,6 +68,7 @@ npm test
 npm run test:sandbox
 npm run test:bridge
 npm run test:pane
+npm run test:audit
 npm run test:starter
 npm run sync:starter
 npm run verify

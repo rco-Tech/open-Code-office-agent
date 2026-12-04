@@ -75,7 +75,7 @@ conservative: a feature is marked complete only when the add-in has an executabl
 - Manual local workbook backup download in plan review where Office supports compressed export,
   capped at 50 MB. Verify the copy and extension; no automatic restore. For structural edits,
   use Excel's own Undo where available or restore a verified backup. Changes are recorded in local
-  JSONL audit records.
+  JSONL audit records (metadata-only by default; full bodies require `AUDIT_CONTENT=full`).
 - Direct answer/table/formula insertion uses the same snapshot and audit path for the cell writes.
 
 ### Analysis and inputs

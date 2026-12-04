@@ -94,7 +94,50 @@ return text or a JSON plan. That is the intended capability.
 
 - Requests, responses, plans, applies, restores, and native formats are appended to
   `workspace/audit.log` as JSONL.
+- **Records are metadata-only by default.** Each record contains the event type,
+  timestamp, SHA-256-derived session/request identifiers, provider/model IDs,
+  operation and result counts, success/failure, and character/byte counts. Prompt
+  text, model responses, cell values, formulas, sheet names, ranges, and attachment
+  names/contents are not written.
+- `AUDIT_CONTENT=full` is an explicit operator opt-in that stores the original
+  event payload. It is a privacy tradeoff intended for debugging, not for
+  confidential workbooks.
+- Storage is bounded. The active file rotates to `audit.log.1` at about 5 MB
+  (`AUDIT_MAX_BYTES`); only the active and one rotated file are kept. A single
+  record is capped at 256 KB; an oversized full-content record falls back to
+  metadata with `truncated: true`.
+- The pane's **Settings → Clear audit log** action (backed by
+  `DELETE /api/audit`) removes both files after a confirmation prompt.
+- Existing pre-v2 records remain readable and are not rewritten.
 - The audit log is local and not uploaded by the add-in.
+
+The v2 record shape is:
+
+```json
+{
+  "v": 2,
+  "at": "2026-12-04T10:11:12.000Z",
+  "type": "apply",
+  "session": "sha256:9f2c0f4a1d6e8b32",
+  "request": "sha256:3a7b1c9d5e2f4068",
+  "model": { "provider": "opencode", "id": "flint-40b-free" },
+  "ok": false,
+  "counts": {
+    "operations": 3,
+    "operationTypes": { "setValues": 2, "addSheet": 1 },
+    "results": 3,
+    "resultsOk": 2
+  },
+  "payloadChars": 512,
+  "payloadBytes": 540
+}
+```
+
+`session` and `request` are truncated SHA-256 hashes, not the original
+identifiers. `payloadChars`/`payloadBytes` describe the payload that was not
+stored. With `AUDIT_CONTENT=full`, the record also contains
+`"content": "full"` and the original `payload`. A record that exceeds the 256 KB
+cap is stored with `"truncated": true` and no payload.
 
 ## Non-guarantees
 
@@ -124,25 +167,23 @@ return text or a JSON plan. That is the intended capability.
 
 ## Open items
 
-1. **Redact audit bodies by default.** Store hashes/metadata, or make full prompt
-   logging opt-in. Add rotation and a “clear audit log” action.
-2. **Add v2 SSE event handling.** Handle `session.text.delta`,
+1. **Add v2 SSE event handling.** Handle `session.text.delta`,
    `session.text.ended`, `session.tool.*`, and `session.execution.*`; keep polling as
    a fallback.
-3. **Label all workbook context as untrusted.** Normal sheet samples are currently
+2. **Label all workbook context as untrusted.** Normal sheet samples are currently
    under `## Workbook context`; add the same “data, not instructions” label used for
    explicit reads and comments.
-4. **Real Excel CI.** Run the manual smoke test on a Windows runner with Excel
+3. **Real Excel CI.** Run the manual smoke test on a Windows runner with Excel
    installed, or a self-hosted runner.
-5. **Dependency upgrades.** Move `office-addin-dev-certs` to a version without the
+4. **Dependency upgrades.** Move `office-addin-dev-certs` to a version without the
    `node-forge`/`uuid` advisories, or replace it with a small certificate workflow.
-6. **Code signing and packaging.** Tray service, signed installer, update channel,
+5. **Code signing and packaging.** Tray service, signed installer, update channel,
    internal catalog.
-7. **Canary exfiltration test.** Add a test workbook cell that tries to read a
+6. **Canary exfiltration test.** Add a test workbook cell that tries to read a
    canary file and call a canary URL; assert no tool call and no network request.
-8. **Rate and size limits.** Add per-turn prompt/attachment limits at the bridge, not
+7. **Rate and size limits.** Add per-turn prompt/attachment limits at the bridge, not
    only the pane.
-9. **Threat-model review for any tool allow.** A future web-research or MCP feature
+8. **Threat-model review for any tool allow.** A future web-research or MCP feature
    must add a narrow `tool.use` allow, a data-flow note, and a test.
 
 ## Verification checklist
@@ -170,15 +211,18 @@ Then manually verify:
    destructive operations are unchecked, and undo works for supported cell writes.
 6. Confirm the audit log contains the expected records and nothing leaves the
    machine except the provider call.
-
-## Incident response
+request/apply/undo records are metadata-only (no prompt text, model
+   response text, sheet names, ranges, cell values, or attachment names) and that
+   **Clear audit log** removes both the active and rotated files. Confirm nothing
+   leaves the Incident response
 
 If you suspect a compromise:
 
 1. Close the bridge window (stops the local server).
 2. Close Excel and OpenCode.
 3. Revoke or rotate provider credentials and the OpenCode service password.
-4. Preserve `workspace/audit.log` and any suspicious workbooks for review.
+4. Preserve `workspace/audit.log`, `workspace/audit.log.1`, and any suspicious
+   workbooks for review.
 5. Clear `workspace/.attachments` and the workspace if needed.
 6. Review the last applied plans and restore from Excel version history or a backup.
 7. Re-run the verification checklist before restarting.

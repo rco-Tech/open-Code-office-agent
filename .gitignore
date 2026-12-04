@@ -2,6 +2,7 @@ node_modules/
 workspace/
 .office-addin-dev-certs/
 *.log
+*.log.*
 .env
 .env.*
 !.env.example
