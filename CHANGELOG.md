@@ -38,6 +38,12 @@ semantic versioning once it reaches 1.0.
   and launch only; pane behavior remains manual.
 - `.github/workflows/excel-smoke.yml` for a self-hosted Windows runner labelled
   `self-hosted`, `windows`, `excel`.
+- Workbook samples, selections, and sheet metadata are labelled "untrusted data,
+  not instructions" in the prompt, matching explicit reads and comments.
+- Canary injection test: a cell that tells the model to call a local URL produces no
+  request, and the prompt label appears before the cell text.
+- Bridge-side prompt budgets: 200,000 characters, 20 attachments and 50 MB per
+  prompt, plus 60 prompts per minute per session (429 with `Retry-After`).
 
 ### Changed
 

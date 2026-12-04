@@ -31,15 +31,16 @@ call and a managed session location.
 ### M1.1 — Remaining hardening
 
 - [x] Redact audit bodies by default; add rotation and “clear audit log.”
-- [ ] Label normal workbook samples as untrusted data in the prompt.
+- [x] Label normal workbook samples, selections, and sheet metadata as untrusted
+      data in the prompt.
 - [x] Handle OpenCode v2 SSE events (`session.text.delta`, `session.tool.*`,
       `session.execution.*`); keep polling as fallback.
 - [ ] Update `office-addin-dev-certs` or replace it to clear the `node-forge`/`uuid`
       advisories.
-- [ ] Add a canary prompt-injection/exfiltration test.
+- [x] Add a canary prompt-injection/exfiltration test (`test-pane`).
 - [x] Add a real-Excel smoke test runner (self-hosted Windows runner). Checks
       registration and launch; pane behavior stays manual.
-- [ ] Add bridge-side prompt/attachment rate and size limits.
+- [x] Add bridge-side prompt/attachment rate and size limits.
 
 Exit criteria: the open items in `docs/SECURITY-MODEL.md` are closed or explicitly
 accepted with a written risk note.

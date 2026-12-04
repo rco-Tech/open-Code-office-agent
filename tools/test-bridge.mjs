@@ -542,6 +542,57 @@ async function main() {
     ok("no raw upstream event names reach the pane", types.every((t) => known.has(t)), JSON.stringify(types));
   });
 
+  /* 10c. bridge-side prompt limits ------------------------------------------ */
+  await scenario("limits: oversized prompts, attachment count, and per-session rate", async (kill) => {
+    const home = path.join(TMP, "limits");
+    fs.mkdirSync(home, { recursive: true });
+    const mock = start("mock-opencode.mjs", { PORT: MOCK_PORT, MOCK_PASSWORD: "secret", MOCK_DELAY: "20" });
+    kill.push(mock);
+    await sleep(600);
+    const bridge = startBridge(
+      {
+        OPENCODE_SERVICE_URL: MOCK_URL,
+        OPENCODE_SERVICE_PASSWORD: "secret",
+        PROMPT_RATE_LIMIT: "3",
+        PROMPT_RATE_WINDOW_MS: "60000",
+      },
+      home
+    );
+    kill.push(bridge.proc);
+    await waitForStatus((s) => s && s.connected);
+
+    const session = await newSession();
+    const post = (body) =>
+      fetch(`${BRIDGE}/api/prompt`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+
+    const oversized = await post({ sessionID: session.sessionID, text: "x".repeat(200001) });
+    ok("oversized prompt is rejected", oversized.status === 413, `status ${oversized.status}`);
+    const oversizedBody = await oversized.json();
+    ok("oversized prompt names the character limit", /200000/.test(oversizedBody.error || ""), oversizedBody.error);
+
+    const tooManyFiles = await post({
+      sessionID: session.sessionID,
+      text: "hello",
+      files: new Array(21).fill({ id: "missing", uri: "file:///missing" }),
+    });
+    ok("more than 20 attachments is rejected", tooManyFiles.status === 400, `status ${tooManyFiles.status}`);
+
+    const statuses = [];
+    let limited = null;
+    for (let i = 0; i < 4; i++) {
+      const res = await post({ sessionID: session.sessionID, text: "turn " + i });
+      statuses.push(res.status);
+      if (i === 3) limited = res;
+    }
+    check("three prompts are admitted", statuses.slice(0, 3), [200, 200, 200]);
+    check("the fourth prompt is rate limited", statuses[3], 429);
+    ok("rate limit sends Retry-After", /^[0-9]+$/.test(limited.headers.get("retry-after") || ""), limited.headers.get("retry-after"));
+  });
+
   /* 11. model list + model switch ------------------------------------------ */
   await scenario("models: list, reject unknown, switch before prompting", async (kill) => {
     const home = path.join(TMP, "models");

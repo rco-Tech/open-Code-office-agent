@@ -56,20 +56,20 @@
 - `npm run test:audit`: 55/55.
 - `npm run test:events`: 42/42.
 - `npm run test:plan-schema`: 84/84.
-- `npm run test:bridge`: 102/102.
+- `npm run test:bridge`: 108/108.
 - `npm run test:starter`: 7/7.
 - `npm run test:pane`: all pane tests passed.
-- Full `npm test`: passed. Key counts: `test-bridge` 102/102, `test-audit` 55/55,
+- Full `npm test`: passed. Key counts: `test-bridge` 108/108, `test-audit` 55/55,
   `test-events` 42/42, `test-plan-schema` 84/84, `test-sandbox` 9/9,
   `test-starter` 7/7, `test-pane` all passed, `test-regress` 16/16, `test-ux`
   16/16, plus the unit and formatter suites.
 - `npm run verify`: passed (tests + manifest validation).
 - `npm run smoke:excel`: 15/15 on Windows 11 with Excel 16.0.20625 (x64). Covers
   registration and launch only.
-- Current branch: `feat/excel-smoke-runner` (real-Excel host smoke test + CI
-  workflow), stacked on `feat/typed-plan-schema`, stacked on `feat/v2-sse-events`,
-  stacked on `feat/audit-redaction` (metadata-only audit records, full-content
-  opt-in, ~5 MB rotation, Clear audit log).
+- Current branch: `feat/untrusted-context-and-limits` (untrusted prompt labels,
+  canary injection test, bridge prompt budgets), stacked on
+  `feat/excel-smoke-runner`, stacked on `feat/typed-plan-schema`, stacked on
+  `feat/v2-sse-events`, stacked on `feat/audit-redaction`.
 - The add-in registers and launches with a real Excel 16 host; task-pane
   interaction is still verified manually (`docs/DEVELOPMENT.md`).
 

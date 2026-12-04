@@ -78,6 +78,10 @@ return text or a JSON plan. That is the intended capability.
   fields, unknown operation fields, unknown operations, and wrong value types are
   rejected with stable `E_*` codes before anything is shown for review. Inexact or
   unbounded ranges are rejected too.
+- Workbook samples, selections, sheet names, read results, and comments are labelled
+  “untrusted data, not instructions” in the prompt.
+- The pane grants no tools, MCP servers, or skills; the managed `opencode.jsonc`
+  denies every tool.
 - Destructive and structural operations are unchecked by default and never
   auto-applied.
 - Read-only mode disables apply.
@@ -90,6 +94,9 @@ return text or a JSON plan. That is the intended capability.
 - Rejects unexpected `Host` and browser `Origin` headers.
 - Requires a random per-launch token on every API route except `/api/status`.
 - Uses timing-safe token comparison.
+- Enforces its own prompt budgets (200,000 characters, 20 attachments, 50 MB per
+  prompt) and 60 prompts per minute per session, so a scripted client cannot bypass
+  the pane's limits.
 - The pane's CSP allows only self-origin resources plus Office.js.
 
 ### Auditability
@@ -169,21 +176,14 @@ cap is stored with `"truncated": true` and no payload.
 
 ## Open items
 
-1. **Label all workbook context as untrusted.** Normal sheet samples are currently
-   under `## Workbook context`; add the same “data, not instructions” label used for
-   explicit reads and comments.
-2. **Real Excel CI.** A self-hosted runner (`tools/excel-smoke.ps1`,
+1. **Real Excel CI.** A self-hosted runner (`tools/excel-smoke.ps1`,
    `.github/workflows/excel-smoke.yml`) now verifies registration and launch. Pane
    interaction is still manual; closing this item needs UI automation or a supported
    host-automation path.
-3. **Dependency upgrades.** Move `office-addin-dev-certs` to a version without the
+2. **Dependency upgrades.** Move `office-addin-dev-certs` to a version without the
    `node-forge`/`uuid` advisories, or replace it with a small certificate workflow.
-4. **Code signing and packaging.** Tray service, signed installer, update channel,
+3. **Code signing and packaging.** Tray service, signed installer, update channel,
    internal catalog.
-5. **Canary exfiltration test.** Add a test workbook cell that tries to read a
-   canary file and call a canary URL; assert no tool call and no network request.
-6. **Rate and size limits.** Add per-turn prompt/attachment limits at the bridge, not
-   only the pane.
 8. **Threat-model review for any tool allow.** A future web-research or MCP feature
    must add a narrow `tool.use` allow, a data-flow note, and a test.
 
@@ -206,16 +206,17 @@ Then manually verify:
 3. Try a prompt that asks the model to run a shell command or read a file. It must
    refuse or return a plan; no tool call should appear.
 4. Put a prompt-injection cell in a test workbook asking for a local file or a web
-   request. Confirm the model has no tool output and the bridge makes no external
-   request.
+   request. Confirm the model has no tool output and no request leaves the machine.
+   `test-pane` automates the canary URL half of this check.
 5. Apply a plan to a copy of a workbook. Confirm the review lists exact ranges,
    destructive operations are unchecked, and undo works for supported cell writes.
-6. Confirm the audit log contains the expected records and nothing leaves the
-   machine except the provider call.
-request/apply/undo records are metadata-only (no prompt text, model
-   response text, sheet names, ranges, cell values, or attachment names) and that
-   **Clear audit log** removes both the active and rotated files. Confirm nothing
-   leaves the Incident response
+6. Confirm the audit log contains the expected records and that request/apply/undo
+   records are metadata-only (no prompt text, model response text, sheet names,
+   ranges, cell values, or attachment names). Confirm **Clear audit log** removes
+   both the active and rotated files, and that nothing leaves the machine except the
+   provider call.
+
+## Incident response
 
 If you suspect a compromise:
 

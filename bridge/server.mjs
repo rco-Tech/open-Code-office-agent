@@ -70,6 +70,22 @@ let attachmentDir = null;
 const attachmentUris = new Map();
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 const MAX_ATTACHMENTS_PER_PROMPT = 20;
+const MAX_ATTACHMENT_BYTES_PER_PROMPT = 50 * 1024 * 1024;
+
+/**
+ * Bridge-side budgets. The pane enforces its own limits, but a scripted or
+ * compromised client must not be able to bypass them by calling the API
+ * directly. Environment overrides exist for tests and unusual deployments.
+ */
+const MAX_PROMPT_CHARS = positiveInt(process.env.MAX_PROMPT_CHARS, 200000);
+const PROMPT_RATE_LIMIT = positiveInt(process.env.PROMPT_RATE_LIMIT, 60);
+const PROMPT_RATE_WINDOW_MS = positiveInt(process.env.PROMPT_RATE_WINDOW_MS, 60000);
+const MAX_RATE_TRACKED_SESSIONS = 500;
+
+function positiveInt(value, fallback) {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
 
 /* ------------------------------------------------------------------ upstream */
 
@@ -265,6 +281,29 @@ async function switchSessionAgent(sessionID, agent) {
 const turns = new Map(); // sessionID -> state
 const TURN_TIMEOUT_MS = 10 * 60 * 1000;
 let eventPathIndex = 0; // set from discovery: v2 uses /api/event, v1 uses /event
+
+const promptWindows = new Map(); // sessionID -> admitted prompt timestamps
+
+/**
+ * Sliding-window prompt limit per session. Only admitted prompts consume the
+ * budget, so an oversized or malformed request cannot lock a session out.
+ */
+function promptRate(sessionID, now) {
+  const recent = (promptWindows.get(sessionID) || []).filter((at) => now - at < PROMPT_RATE_WINDOW_MS);
+  if (recent.length >= PROMPT_RATE_LIMIT) {
+    promptWindows.set(sessionID, recent);
+    const retryMs = PROMPT_RATE_WINDOW_MS - (now - recent[0]);
+    return { limited: true, retryAfterSeconds: Math.max(1, Math.ceil(retryMs / 1000)) };
+  }
+  recent.push(now);
+  promptWindows.set(sessionID, recent);
+  if (promptWindows.size > MAX_RATE_TRACKED_SESSIONS) {
+    for (const [key, list] of promptWindows) {
+      if (!list.length || now - list[list.length - 1] >= PROMPT_RATE_WINDOW_MS) promptWindows.delete(key);
+    }
+  }
+  return { limited: false };
+}
 
 function getTurn(sessionID) {
   if (!turns.has(sessionID)) {
@@ -480,7 +519,7 @@ async function handleApi(req, res, url) {
     const file = path.join(attachmentDir, `${id}-${name}`);
     fs.writeFileSync(file, bytes, { flag: "wx" });
     const uri = pathToFileURL(file).href;
-    attachmentUris.set(id, { uri, file, name, type: String(body.type || "application/octet-stream") });
+    attachmentUris.set(id, { uri, file, name, type: String(body.type || "application/octet-stream"), size: bytes.length });
     return sendJson(res, 201, { id, uri, name, type: String(body.type || "application/octet-stream"), size: bytes.length });
   }
   if (pathname === "/api/attachment" && req.method === "DELETE") {
@@ -648,7 +687,12 @@ async function handleApi(req, res, url) {
   // ---- prompt -------------------------------------------------------------
   if (pathname === "/api/prompt" && req.method === "POST") {
     const { sessionID: id, text, agent, skill, model, files = [] } = await readBody(req);
-    if (!id || !text) return sendJson(res, 400, { error: "sessionID and text are required" });
+    if (!id || typeof text !== "string" || !text.trim()) {
+      return sendJson(res, 400, { error: "sessionID and a non-empty text are required" });
+    }
+    if (text.length > MAX_PROMPT_CHARS) {
+      return sendJson(res, 413, { error: `Prompt exceeds the ${MAX_PROMPT_CHARS}-character bridge limit` });
+    }
     if (model && (!model.id || !model.providerID)) {
       return sendJson(res, 400, { error: "model must include id and providerID" });
     }
@@ -656,12 +700,27 @@ async function handleApi(req, res, url) {
       return sendJson(res, 400, { error: `files must contain at most ${MAX_ATTACHMENTS_PER_PROMPT} attachments` });
     }
     const promptFiles = [];
+    let attachmentBytes = 0;
     for (const file of files) {
       const stored = file && attachmentUris.get(file.id);
       if (!stored || stored.uri !== file.uri) {
         return sendJson(res, 400, { error: `Attachment is missing or no longer available: ${file?.name || "unknown"}` });
       }
+      attachmentBytes += Number(stored.size) || 0;
       promptFiles.push({ uri: stored.uri, name: stored.name, description: file.description || undefined });
+    }
+    if (attachmentBytes > MAX_ATTACHMENT_BYTES_PER_PROMPT) {
+      return sendJson(res, 413, {
+        error: `Attachments exceed the ${Math.round(MAX_ATTACHMENT_BYTES_PER_PROMPT / (1024 * 1024))} MB per-prompt bridge limit`,
+      });
+    }
+    const rate = promptRate(id, Date.now());
+    if (rate.limited) {
+      res.setHeader("retry-after", String(rate.retryAfterSeconds));
+      return sendJson(res, 429, {
+        error: `Too many prompts for this session; retry in ${rate.retryAfterSeconds}s`,
+        retryAfterSeconds: rate.retryAfterSeconds,
+      });
     }
 
     // Re-check the location on every turn. This catches sessions created
