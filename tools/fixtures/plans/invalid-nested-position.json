@@ -1,0 +1,14 @@
+{
+  "summary": "Nested position field is not allowed",
+  "operations": [
+    {
+      "op": "addChart",
+      "sheet": "Sales",
+      "range": "A1:B2",
+      "position": {
+        "startCell": "D2",
+        "sheet": "Sales"
+      }
+    }
+  ]
+}

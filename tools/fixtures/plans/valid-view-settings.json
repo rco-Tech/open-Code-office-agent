@@ -1,0 +1,11 @@
+{
+  "summary": "Tidy the view",
+  "operations": [
+    {
+      "op": "viewSettings",
+      "sheet": "Sales",
+      "showGridlines": false,
+      "tabColor": "#1F3864"
+    }
+  ]
+}

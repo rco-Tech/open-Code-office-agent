@@ -1,0 +1,7 @@
+{
+  "summary": "Smuggle a tool call",
+  "tool": "run_shell",
+  "operations": [
+    { "op": "addSheet", "name": "X" }
+  ]
+}

@@ -27,6 +27,11 @@ semantic versioning once it reaches 1.0.
   finishes the turn.
 - `npm run test:events` and a mock `MOCK_EVENT_PROTOCOL=v2` mode that emits the v2
   event names.
+- Typed plan schema: unknown document fields, unknown operation fields, unknown
+  operations, and wrong value types are rejected with stable `E_*` codes before the
+  review panel appears. Multiple candidate plans in one answer are refused.
+- Golden plan fixtures and `npm run test:plan-schema` covering every operation plus
+  malformed, adversarial, oversized, and ambiguous documents.
 
 ### Changed
 

@@ -47,11 +47,15 @@ accepted with a written risk note.
 
 The free-form JSON reply is workable but brittle. Replace it with a typed protocol:
 
-- JSON Schema or a small runtime validator for every operation.
-- A single `plan.apply` API with explicit preconditions and postconditions.
-- Deterministic error codes and user-facing explanations.
-- Golden tests for malformed, adversarial, and oversized plans.
-- Optional “dry run” that resolves ranges and estimates impact without writing.
+- [x] A small runtime validator for every operation (hand-written; no new
+      dependency).
+- [x] Deterministic error codes and user-facing explanations.
+- [x] Golden tests for malformed, adversarial, and oversized plans.
+- [ ] A single `plan.apply` API with explicit preconditions and postconditions.
+- [ ] Optional “dry run” that resolves ranges and estimates impact without writing.
+
+Status: the schema and golden tests are done (`npm run test:plan-schema`); the two
+remaining items stay open.
 
 Exit criteria: no `JSON.parse`-then-hope paths; unknown fields/operations are
 rejected; every operation has a property test for range resolution.

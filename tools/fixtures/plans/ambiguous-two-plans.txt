@@ -1,0 +1,11 @@
+I can do either of these.
+
+```json
+{ "operations": [{ "op": "addSheet", "name": "Option A" }] }
+```
+
+or
+
+```json
+{ "operations": [{ "op": "addSheet", "name": "Option B" }] }
+```

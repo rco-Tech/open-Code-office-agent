@@ -1,0 +1,10 @@
+{
+  "summary": "Add a Sales tab",
+  "operations": [
+    {
+      "op": "addSheet",
+      "name": "Sales",
+      "description": "Add a Sales tab"
+    }
+  ]
+}

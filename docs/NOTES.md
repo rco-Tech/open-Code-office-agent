@@ -55,16 +55,18 @@
 - `npm run test:sandbox`: 9/9.
 - `npm run test:audit`: 55/55.
 - `npm run test:events`: 42/42.
+- `npm run test:plan-schema`: 84/84.
 - `npm run test:bridge`: 102/102.
 - `npm run test:starter`: 7/7.
 - `npm run test:pane`: all pane tests passed.
 - Full `npm test`: passed. Key counts: `test-bridge` 102/102, `test-audit` 55/55,
-  `test-events` 42/42, `test-sandbox` 9/9, `test-starter` 7/7, `test-pane` all
-  passed, `test-regress` 16/16, `test-ux` 16/16, plus the unit and formatter suites.
+  `test-events` 42/42, `test-plan-schema` 84/84, `test-sandbox` 9/9,
+  `test-starter` 7/7, `test-pane` all passed, `test-regress` 16/16, `test-ux`
+  16/16, plus the unit and formatter suites.
 - `npm run verify`: passed (tests + manifest validation).
-- Current branch: `feat/v2-sse-events` (v2 SSE event handling), stacked on
-  `feat/audit-redaction` (metadata-only audit records, full-content opt-in, ~5 MB
-  rotation, Clear audit log).
+- Current branch: `feat/typed-plan-schema` (closed plan schema + golden fixtures),
+  stacked on `feat/v2-sse-events`, stacked on `feat/audit-redaction` (metadata-only
+  audit records, full-content opt-in, ~5 MB rotation, Clear audit log).
 - Not yet tested against a real Excel host in this folder. The manual smoke test is
   in `docs/DEVELOPMENT.md`.
 
@@ -95,8 +97,11 @@ The repo has an `upstream` remote to the original project for reference. Add you
    `session.text.delta`, `session.text.ended`, `session.tool.*`,
    `session.execution.*`, and the v1 shapes into pane-safe events; polling remains
    the completion authority. `MOCK_EVENT_PROTOCOL=v2` exercises the new path.
-5. **Write the typed plan schema.** Replace the free-form JSON parser with a schema
-   and golden tests. This is the biggest correctness win.
+5. ~~**Write the typed plan schema.**~~ Done: `parsePlan` validates a closed schema
+   with stable `E_*` codes, and `tools/fixtures/plans` plus
+   `npm run test:plan-schema` cover every operation and the malformed, adversarial,
+   oversized, and ambiguous cases. Remaining M2 work is the single `plan.apply` API
+   and a live dry run.
 
 ## Open questions
 
@@ -119,9 +124,10 @@ The repo has an `upstream` remote to the original project for reference. Add you
 
 ## Known issues
 
-- The plan parser still accepts a free-form JSON reply and validates it after
-  `JSON.parse`; unknown fields are ignored rather than rejected. See M2 in
-  `ROADMAP.md`.
+- `plan.apply` is still split across `applyOps` and `snapshotCells`; the single
+  precondition/postcondition API in M2 is not built yet.
+- Dry-run impact estimation is review-only; ranges are not resolved against the
+  live workbook before apply.
 - `AUDIT_CONTENT=full` stores prompt and response bodies in plaintext by explicit
   operator opt-in; the default audit log stores metadata only.
 - Audit retention is size-based, not time-based.

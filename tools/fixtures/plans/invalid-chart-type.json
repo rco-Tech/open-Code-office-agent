@@ -1,0 +1,11 @@
+{
+  "summary": "Unknown chart type",
+  "operations": [
+    {
+      "op": "addChart",
+      "sheet": "Sales",
+      "range": "A1:B2",
+      "chartType": "Waterfall3D"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "version": 2,
+  "summary": "Unsupported schema version",
+  "operations": [
+    { "op": "addSheet", "name": "X" }
+  ]
+}

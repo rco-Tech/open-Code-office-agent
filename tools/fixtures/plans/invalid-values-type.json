@@ -1,0 +1,13 @@
+{
+  "summary": "Values must be scalar cells",
+  "operations": [
+    {
+      "op": "setValues",
+      "sheet": "Sales",
+      "range": "A1",
+      "values": [
+        { "formula": "=1+1" }
+      ]
+    }
+  ]
+}

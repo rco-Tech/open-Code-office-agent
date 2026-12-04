@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "summary": "Add a notes tab",
+  "assumptions": [
+    "The workbook keeps its current sheet naming"
+  ],
+  "operations": [
+    {
+      "op": "addSheet",
+      "name": "Notes"
+    }
+  ]
+}

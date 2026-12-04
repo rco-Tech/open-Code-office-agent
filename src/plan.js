@@ -643,31 +643,467 @@
     return o;
   }
 
-  /** Parse a JSON plan out of an assistant answer. Returns {ok, operations, summary, destructive, cellsAffected} or {ok:false, error}. */
+  /* --------------------------------------------------------- plan schema */
+
+  // The plan document is a closed protocol. Unknown fields are rejected rather
+  // than ignored, so a model cannot smuggle text or options into keys the
+  // executor silently drops. Every rejection carries a stable code.
+  var PLAN_SCHEMA_VERSION = 1;
+  var MAX_PLAN_OPERATIONS = 100;
+  var MAX_PLAN_TEXT = 500;
+
+  // Fields every operation may carry, in addition to its own list below.
+  var PLAN_BASE_FIELDS = ["op", "description", "sheet"];
+
+  // Operations that must resolve to an exact sheet + range, either directly or
+  // through address/source.
+  var PLAN_RANGE_OPS = [
+    "setValues", "setFormulas", "clearRange",
+    "formatRange", "autofitRange", "mergeRange", "unmergeRange",
+    "addTable", "sortRange", "addChart", "conditionalFormat", "comments"
+  ];
+
+  // Structural edits may use at + count instead, but may still carry a range.
+  var PLAN_RANGE_FIELD_OPS = PLAN_RANGE_OPS.concat([
+    "insertRows", "deleteRows", "insertColumns", "deleteColumns"
+  ]);
+
+  var PLAN_OP_FIELDS = {
+    addSheet: ["name"],
+    renameSheet: ["name", "from", "to"],
+    deleteSheet: ["name"],
+    setValues: ["values"],
+    setFormulas: ["formula", "formulas", "formulaR1C1"],
+    clearRange: ["applyTo"],
+    insertRows: ["at", "count"],
+    deleteRows: ["at", "count"],
+    insertColumns: ["at", "count"],
+    deleteColumns: ["at", "count"],
+    formatRange: ["format"],
+    autofitRange: [],
+    mergeRange: [],
+    unmergeRange: [],
+    addTable: ["name", "source", "hasHeaders", "style"],
+    deleteTable: ["name"],
+    sortRange: ["sort", "hasHeaders"],
+    addChart: ["source", "chartType", "position", "name"],
+    deleteChart: ["name"],
+    freezePanes: ["rows", "columns"],
+    conditionalFormat: ["action", "rule"],
+    viewSettings: ["showGridlines", "showHeadings", "tabColor", "visibility"],
+    comments: ["action", "text", "replyIndex"]
+  };
+
+  var PLAN_POSITION_FIELDS = ["startCell", "endCell", "left", "top", "width", "height"];
+  var PLAN_SORT_FIELDS = ["key", "sortOn", "ascending"];
+  var PLAN_SORT_ON = ["Value", "CellColor", "FontColor", "Icon"];
+  var PLAN_RULE_FIELDS = ["type", "format", "operator", "formula1", "formula2", "formula", "criteria", "color", "rank", "topBottomType"];
+  var PLAN_RULE_FORMAT_FIELDS = ["bold", "italic", "color", "fill"];
+  var PLAN_CRITERION_FIELDS = ["type", "formula", "color"];
+  var PLAN_CRITERION_TYPES = ["LowestValue", "HighestValue", "Number", "Percent", "Percentile", "Formula"];
+  var PLAN_TOP_BOTTOM_TYPES = ["TopItems", "TopPercent", "BottomItems", "BottomPercent"];
+  var PLAN_CLEAR_APPLY_TO = ["All", "Contents", "Formats"];
+  var PLAN_STRING_FIELDS = [
+    "sheet", "name", "from", "to", "description", "chartType", "style", "action", "text",
+    "range", "address", "source", "tabColor", "visibility", "formula", "formulaR1C1"
+  ];
+
+  function planError(code, path, message) {
+    return { code: code, path: path, message: message };
+  }
+
+  function isPlainObject(value) {
+    return !!value && typeof value === "object" && !Array.isArray(value);
+  }
+
+  function isScalarValue(value) {
+    var type = typeof value;
+    return value == null || type === "string" || type === "number" || type === "boolean";
+  }
+
+  function isGridValue(value) {
+    if (isScalarValue(value)) return true;
+    if (!Array.isArray(value)) return false;
+    return value.every(function (row) {
+      if (isScalarValue(row)) return true;
+      return Array.isArray(row) && row.every(isScalarValue);
+    });
+  }
+
+  function isFiniteNumber(value) {
+    return typeof value === "number" && Number.isFinite(value);
+  }
+
+  function isNonEmptyString(value) {
+    return typeof value === "string" && value.trim() !== "";
+  }
+
+  function checkUnknownFields(value, allowed, path, errors) {
+    Object.keys(value).forEach(function (key) {
+      if (allowed.indexOf(key) < 0) {
+        errors.push(planError("E_UNKNOWN_FIELD", path + "." + key,
+          "Field '" + key + "' is not allowed in " + path + "."));
+      }
+    });
+  }
+
+  function checkPosition(value, path, errors) {
+    if (!isPlainObject(value)) {
+      errors.push(planError("E_TYPE", path, path + " must be an object."));
+      return;
+    }
+    checkUnknownFields(value, PLAN_POSITION_FIELDS, path, errors);
+    ["startCell", "endCell"].forEach(function (key) {
+      if (value[key] != null && typeof value[key] !== "string") {
+        errors.push(planError("E_TYPE", path + "." + key, path + "." + key + " must be a string."));
+      }
+    });
+    ["left", "top", "width", "height"].forEach(function (key) {
+      if (value[key] != null && !isFiniteNumber(value[key])) {
+        errors.push(planError("E_TYPE", path + "." + key, path + "." + key + " must be a number."));
+      }
+    });
+  }
+
+  function checkSort(value, path, errors) {
+    if (!Array.isArray(value)) {
+      errors.push(planError("E_TYPE", path, path + " must be an array of sort fields."));
+      return;
+    }
+    value.forEach(function (field, index) {
+      var fieldPath = path + "[" + index + "]";
+      if (!isPlainObject(field)) {
+        errors.push(planError("E_TYPE", fieldPath, fieldPath + " must be an object."));
+        return;
+      }
+      checkUnknownFields(field, PLAN_SORT_FIELDS, fieldPath, errors);
+      if (field.key != null && typeof field.key !== "string" && !isFiniteNumber(field.key)) {
+        errors.push(planError("E_TYPE", fieldPath + ".key", fieldPath + ".key must be a column name or number."));
+      }
+      if (field.sortOn != null && matchChoice(field.sortOn, PLAN_SORT_ON) == null) {
+        errors.push(planError("E_TYPE", fieldPath + ".sortOn", fieldPath + ".sortOn must be one of: " + PLAN_SORT_ON.join(", ") + "."));
+      }
+      if (field.ascending != null && typeof field.ascending !== "boolean") {
+        errors.push(planError("E_TYPE", fieldPath + ".ascending", fieldPath + ".ascending must be true or false."));
+      }
+    });
+  }
+
+  function checkRuleFormat(value, path, errors) {
+    if (!isPlainObject(value)) {
+      errors.push(planError("E_TYPE", path, path + " must be an object."));
+      return;
+    }
+    checkUnknownFields(value, PLAN_RULE_FORMAT_FIELDS, path, errors);
+    ["bold", "italic"].forEach(function (key) {
+      if (value[key] != null && typeof value[key] !== "boolean") {
+        errors.push(planError("E_TYPE", path + "." + key, path + "." + key + " must be true or false."));
+      }
+    });
+    ["color", "fill"].forEach(function (key) {
+      if (value[key] != null && normalizeHexColor(value[key]) == null) {
+        errors.push(planError("E_TYPE", path + "." + key, path + "." + key + " must be a 6-digit hex color."));
+      }
+    });
+  }
+
+  function checkCriterion(value, path, errors) {
+    if (!isPlainObject(value)) {
+      errors.push(planError("E_TYPE", path, path + " must be an object."));
+      return;
+    }
+    checkUnknownFields(value, PLAN_CRITERION_FIELDS, path, errors);
+    if (value.type != null && matchChoice(value.type, PLAN_CRITERION_TYPES) == null) {
+      errors.push(planError("E_TYPE", path + ".type", path + ".type must be one of: " + PLAN_CRITERION_TYPES.join(", ") + "."));
+    }
+    if (value.formula != null && typeof value.formula !== "string") {
+      errors.push(planError("E_TYPE", path + ".formula", path + ".formula must be a string."));
+    }
+    if (value.color != null && normalizeHexColor(value.color) == null) {
+      errors.push(planError("E_TYPE", path + ".color", path + ".color must be a 6-digit hex color."));
+    }
+  }
+
+  function checkRule(value, path, errors) {
+    if (!isPlainObject(value)) {
+      errors.push(planError("E_TYPE", path, path + " must be an object."));
+      return;
+    }
+    checkUnknownFields(value, PLAN_RULE_FIELDS, path, errors);
+    if (typeof value.type !== "string" || matchChoice(value.type, CONDITIONAL_TYPES) == null) {
+      errors.push(planError("E_TYPE", path + ".type", path + ".type must be one of: " + CONDITIONAL_TYPES.join(", ") + "."));
+    }
+    if (value.format != null) checkRuleFormat(value.format, path + ".format", errors);
+    ["operator", "formula1", "formula2", "formula", "topBottomType"].forEach(function (key) {
+      if (value[key] != null && typeof value[key] !== "string") {
+        errors.push(planError("E_TYPE", path + "." + key, path + "." + key + " must be a string."));
+      }
+    });
+    if (value.color != null && normalizeHexColor(value.color) == null) {
+      errors.push(planError("E_TYPE", path + ".color", path + ".color must be a 6-digit hex color."));
+    }
+    if (value.rank != null && !(Number.isInteger(value.rank) && value.rank >= 1)) {
+      errors.push(planError("E_TYPE", path + ".rank", path + ".rank must be a positive integer."));
+    }
+    if (value.topBottomType != null && matchChoice(value.topBottomType, PLAN_TOP_BOTTOM_TYPES) == null) {
+      errors.push(planError("E_TYPE", path + ".topBottomType", path + ".topBottomType must be one of: " + PLAN_TOP_BOTTOM_TYPES.join(", ") + "."));
+    }
+    if (value.criteria != null) {
+      if (!isPlainObject(value.criteria)) {
+        errors.push(planError("E_TYPE", path + ".criteria", path + ".criteria must be an object."));
+      } else {
+        checkUnknownFields(value.criteria, ["minimum", "midpoint", "maximum"], path + ".criteria", errors);
+        ["minimum", "midpoint", "maximum"].forEach(function (key) {
+          if (value.criteria[key] != null) checkCriterion(value.criteria[key], path + ".criteria." + key, errors);
+        });
+      }
+    }
+  }
+
+  /** Exact sheet + range, accepting the address/source aliases the parser supports. */
+  function planHasExactRange(op) {
+    var raw = op.range || op.address || op.source || "";
+    var parts = addressParts(raw);
+    return !!parts.ref && !!(op.sheet || parts.sheet);
+  }
+
+  function validatePlanOperation(op, path, errors) {
+    if (!isPlainObject(op)) {
+      errors.push(planError("E_OP_NOT_OBJECT", path, path + " must be an object."));
+      return;
+    }
+    if (typeof op.op !== "string" || ALLOWED_OPS.indexOf(op.op) < 0) {
+      errors.push(planError("E_OP_UNKNOWN", path + ".op",
+        "Unknown operation '" + String(op.op == null ? "" : op.op) + "'. Allowed: " + ALLOWED_OPS.join(", ") + "."));
+      return;
+    }
+    var name = op.op;
+    var allowed = PLAN_BASE_FIELDS.concat(
+      PLAN_RANGE_FIELD_OPS.indexOf(name) >= 0 ? ["range", "address"] : [],
+      PLAN_OP_FIELDS[name] || []
+    );
+    checkUnknownFields(op, allowed, path, errors);
+
+    PLAN_STRING_FIELDS.forEach(function (key) {
+      if (op[key] != null && typeof op[key] !== "string") {
+        errors.push(planError("E_TYPE", path + "." + key, path + "." + key + " must be a string."));
+      }
+    });
+    if (op.description != null && op.description.length > MAX_PLAN_TEXT) {
+      errors.push(planError("E_LIMIT", path + ".description", path + ".description exceeds " + MAX_PLAN_TEXT + " characters."));
+    }
+    if (op.at != null && !Number.isInteger(op.at) &&
+        !(typeof op.at === "string" && /^[A-Z]+$/i.test(op.at))) {
+      errors.push(planError("E_TYPE", path + ".at", path + ".at must be a 1-based number or a column letter."));
+    }
+    if (op.count != null && !(Number.isInteger(op.count) && op.count >= 1)) {
+      errors.push(planError("E_TYPE", path + ".count", path + ".count must be a positive integer."));
+    }
+    ["rows", "columns", "replyIndex"].forEach(function (key) {
+      if (op[key] != null && !(Number.isInteger(op[key]) && op[key] >= 0)) {
+        errors.push(planError("E_TYPE", path + "." + key, path + "." + key + " must be a non-negative integer."));
+      }
+    });
+    ["hasHeaders", "showGridlines", "showHeadings"].forEach(function (key) {
+      if (op[key] != null && typeof op[key] !== "boolean") {
+        errors.push(planError("E_TYPE", path + "." + key, path + "." + key + " must be true or false."));
+      }
+    });
+    if (op.values !== undefined && !isGridValue(op.values)) {
+      errors.push(planError("E_TYPE", path + ".values", path + ".values must be a value, a flat list, or a 2-D list of scalars."));
+    }
+    if (op.formulas !== undefined && !isGridValue(op.formulas)) {
+      errors.push(planError("E_TYPE", path + ".formulas", path + ".formulas must be a list or 2-D list of strings."));
+    }
+    if (op.format != null && !isPlainObject(op.format)) {
+      errors.push(planError("E_TYPE", path + ".format", path + ".format must be an object."));
+    }
+    if (op.applyTo != null && matchChoice(op.applyTo, PLAN_CLEAR_APPLY_TO) == null) {
+      errors.push(planError("E_TYPE", path + ".applyTo", path + ".applyTo must be All, Contents, or Formats."));
+    }
+    if (op.visibility != null && matchChoice(op.visibility, SHEET_VISIBILITY) == null) {
+      errors.push(planError("E_TYPE", path + ".visibility", path + ".visibility must be Visible, Hidden, or VeryHidden."));
+    }
+    if (op.chartType != null && !CHART_TYPES[op.chartType]) {
+      errors.push(planError("E_TYPE", path + ".chartType", path + ".chartType must be one of: " + Object.keys(CHART_TYPES).join(", ") + "."));
+    }
+    if (op.position != null) checkPosition(op.position, path + ".position", errors);
+    if (op.sort != null) checkSort(op.sort, path + ".sort", errors);
+    if (op.rule != null) checkRule(op.rule, path + ".rule", errors);
+
+    if (PLAN_RANGE_OPS.indexOf(name) >= 0 && !planHasExactRange(op)) {
+      errors.push(planError("E_RANGE_REQUIRED", path,
+        name + " requires an exact sheet and range (for example sheet 'Sheet1' and range 'A1:B2')."));
+    }
+    if (["addSheet", "deleteSheet", "addTable", "deleteTable", "deleteChart"].indexOf(name) >= 0 && !isNonEmptyString(op.name)) {
+      errors.push(planError("E_REQUIRED_FIELD", path + ".name", name + " requires a non-empty name."));
+    }
+    if (name === "renameSheet" && (!isNonEmptyString(op.from) || !isNonEmptyString(op.to))) {
+      errors.push(planError("E_REQUIRED_FIELD", path, "renameSheet requires from and to."));
+    }
+    if (name === "setValues" && op.values == null) {
+      errors.push(planError("E_REQUIRED_FIELD", path + ".values", "setValues requires values."));
+    }
+    if (name === "setFormulas" && op.formula == null && op.formulas == null && op.formulaR1C1 == null) {
+      errors.push(planError("E_REQUIRED_FIELD", path, "setFormulas requires formula, formulas, or formulaR1C1."));
+    }
+    if (["insertRows", "deleteRows", "insertColumns", "deleteColumns"].indexOf(name) >= 0) {
+      var hasAt = op.at != null && op.at !== "";
+      var hasRange = !!(op.range || op.address);
+      if (hasAt === hasRange) {
+        errors.push(planError("E_STRUCTURAL_ARGS", path,
+          name + " requires either at + count or a range, not both and not neither."));
+      }
+    }
+    if (name === "formatRange" && !isPlainObject(op.format)) {
+      errors.push(planError("E_REQUIRED_FIELD", path + ".format", "formatRange requires a format object."));
+    }
+    if (name === "sortRange" && !Array.isArray(op.sort)) {
+      errors.push(planError("E_REQUIRED_FIELD", path + ".sort", "sortRange requires a sort array."));
+    }
+    if (name === "conditionalFormat") {
+      var cfAction = op.action == null ? "add" : op.action;
+      if (cfAction !== "add" && cfAction !== "clear") {
+        errors.push(planError("E_TYPE", path + ".action", "conditionalFormat action must be add or clear."));
+      } else if (cfAction === "add" && !isPlainObject(op.rule)) {
+        errors.push(planError("E_REQUIRED_FIELD", path + ".rule", "conditionalFormat add requires a rule object."));
+      }
+    }
+    if (name === "comments") {
+      var commentAction = op.action == null ? "add" : op.action;
+      if (COMMENT_ACTIONS.indexOf(commentAction) < 0) {
+        errors.push(planError("E_TYPE", path + ".action", "comments action must be one of: " + COMMENT_ACTIONS.join(", ") + "."));
+      } else if (["add", "update", "reply"].indexOf(commentAction) >= 0 && !isNonEmptyString(op.text)) {
+        errors.push(planError("E_REQUIRED_FIELD", path + ".text", "comments " + commentAction + " requires non-empty text."));
+      } else if (commentAction === "deleteReply" && !Number.isInteger(op.replyIndex)) {
+        errors.push(planError("E_REQUIRED_FIELD", path + ".replyIndex", "comments deleteReply requires a zero-based replyIndex."));
+      }
+    }
+    if (name === "viewSettings" &&
+        op.showGridlines == null && op.showHeadings == null && op.tabColor == null && !op.visibility) {
+      errors.push(planError("E_REQUIRED_FIELD", path,
+        "viewSettings requires at least one of showGridlines, showHeadings, tabColor, or visibility."));
+    }
+  }
+
+  /** Validate a parsed plan document. Pure; returns stable error codes. */
+  function validatePlanDocument(raw) {
+    var errors = [];
+    if (!isPlainObject(raw)) {
+      return { ok: false, errors: [planError("E_PLAN_NOT_OBJECT", "$", "Expected a JSON object with an operations array.")] };
+    }
+    checkUnknownFields(raw, ["version", "summary", "assumptions", "operations"], "$", errors);
+    if (raw.version != null && raw.version !== PLAN_SCHEMA_VERSION) {
+      errors.push(planError("E_VERSION_UNSUPPORTED", "$.version",
+        "Unsupported plan version; expected " + PLAN_SCHEMA_VERSION + "."));
+    }
+    if (raw.summary != null && typeof raw.summary !== "string") {
+      errors.push(planError("E_TYPE", "$.summary", "$.summary must be a string."));
+    }
+    if (typeof raw.summary === "string" && raw.summary.length > MAX_PLAN_TEXT) {
+      errors.push(planError("E_LIMIT", "$.summary", "$.summary exceeds " + MAX_PLAN_TEXT + " characters."));
+    }
+    if (raw.assumptions != null) {
+      if (!Array.isArray(raw.assumptions) || raw.assumptions.some(function (item) { return typeof item !== "string"; })) {
+        errors.push(planError("E_TYPE", "$.assumptions", "$.assumptions must be an array of strings."));
+      } else if (raw.assumptions.length > 10 || raw.assumptions.some(function (item) { return item.length > MAX_PLAN_TEXT; })) {
+        errors.push(planError("E_LIMIT", "$.assumptions", "$.assumptions is limited to 10 items of " + MAX_PLAN_TEXT + " characters."));
+      }
+    }
+    if (!Array.isArray(raw.operations)) {
+      errors.push(planError("E_OPERATIONS_REQUIRED", "$.operations", "Expected a JSON object with an operations array."));
+      return { ok: false, errors: errors };
+    }
+    if (!raw.operations.length) {
+      errors.push(planError("E_EMPTY_PLAN", "$.operations", "The plan contains no operations."));
+    }
+    if (raw.operations.length > MAX_PLAN_OPERATIONS) {
+      errors.push(planError("E_LIMIT", "$.operations", "The plan exceeds the " + MAX_PLAN_OPERATIONS + "-operation limit."));
+    }
+    raw.operations.forEach(function (op, index) {
+      validatePlanOperation(op, "$.operations[" + index + "]", errors);
+    });
+    return { ok: errors.length === 0, errors: errors };
+  }
+
+  /**
+   * Pull exactly one JSON document out of an assistant answer.
+   * Multiple parseable plans are rejected: the pane must not guess which one
+   * to apply.
+   */
+  function extractPlanDocument(text) {
+    var source = String(text == null ? "" : text);
+    if (!source.trim()) return { error: planError("E_EMPTY_ANSWER", "$", "Empty answer.") };
+
+    var blocks = [];
+    var fence = /```[a-zA-Z]*\s*\n([\s\S]*?)```/g;
+    var match;
+    while ((match = fence.exec(source)) !== null) blocks.push(match[1]);
+    if (!blocks.length) {
+      var trimmed = source.trim();
+      if (trimmed.charAt(0) === "{" && trimmed.charAt(trimmed.length - 1) === "}") blocks.push(trimmed);
+      else return { error: planError("E_NO_PLAN", "$", "No JSON plan found in the answer.") };
+    }
+
+    var parsed = [];
+    var invalid = null;
+    blocks.forEach(function (block) {
+      try {
+        parsed.push(JSON.parse(block));
+      } catch (err) {
+        if (!invalid) invalid = err;
+      }
+    });
+    if (!parsed.length) {
+      return { error: planError("E_INVALID_JSON", "$", "The plan was not valid JSON: " + invalid.message) };
+    }
+    var plans = parsed.filter(function (doc) {
+      // An empty operations array is a shape example, not a plan to apply.
+      return isPlainObject(doc) && Array.isArray(doc.operations) && doc.operations.length > 0;
+    });
+    if (plans.length > 1) {
+      return { error: planError("E_AMBIGUOUS_PLAN", "$",
+        "The answer contains " + plans.length + " candidate plans; exactly one is required.") };
+    }
+    return { doc: plans.length ? plans[0] : parsed[0] };
+  }
+
+  function firstPlanError(errors) {
+    var head = errors[0];
+    var more = errors.length > 1 ? " (+" + (errors.length - 1) + " more)" : "";
+    return head.message + more;
+  }
+
+  /**
+   * Parse and validate a JSON plan from an assistant answer.
+   * Returns {ok:true, operations, summary, destructive, cellsAffected, ...} or
+   * {ok:false, error, errors:[{code,path,message}]}.
+   */
   function parsePlan(text) {
-    if (!text) return { ok: false, error: "Empty answer." };
-    var body = null;
-    var fence = String(text).match(/```(?:json)?\s*\n([\s\S]*?)```/i);
-    if (fence) {
-      body = fence[1];
-    } else {
-      var trimmed = String(text).trim();
-      if (trimmed.startsWith("{") && trimmed.endsWith("}")) body = trimmed;
+    var extracted = extractPlanDocument(text);
+    if (extracted.error) {
+      return { ok: false, error: extracted.error.message, errors: [extracted.error] };
     }
-    if (body == null) return { ok: false, error: "No JSON plan found in the answer." };
-    var raw;
-    try {
-      raw = JSON.parse(body);
-    } catch (err) {
-      return { ok: false, error: "The plan was not valid JSON: " + err.message };
+    var raw = extracted.doc;
+    var check = validatePlanDocument(raw);
+    if (!check.ok) {
+      return { ok: false, error: "Invalid plan: " + firstPlanError(check.errors), errors: check.errors };
     }
-    if (!raw || typeof raw !== "object" || !Array.isArray(raw.operations)) {
-      return { ok: false, error: "Expected a JSON object with an operations array." };
-    }
-    var ops = (raw.operations || []).map(normalizeOp);
-    var bad = ops.filter(function (o) { return !o.ok; });
-    if (bad.length) {
-      return { ok: false, error: "Invalid plan step(s): " + bad.map(function (o) { return o.error; }).join("; "), partial: ops };
+
+    var ops = raw.operations.map(normalizeOp);
+    var errors = [];
+    ops.forEach(function (op, index) {
+      if (!op.ok) {
+        errors.push(planError("E_OPERATION_INVALID", "$.operations[" + index + "]", op.error));
+      }
+    });
+    if (errors.length) {
+      return {
+        ok: false,
+        error: "Invalid plan step(s): " + errors.map(function (e) { return e.message; }).join("; "),
+        errors: errors,
+        partial: ops,
+      };
     }
     return {
       ok: true,
@@ -1288,6 +1724,9 @@
     applyOps: applyOps,
     undoSnapshot: undoSnapshot,
     defaultDescription: defaultDescription,
+    PLAN_SCHEMA_VERSION: PLAN_SCHEMA_VERSION,
+    MAX_PLAN_OPERATIONS: MAX_PLAN_OPERATIONS,
+    validatePlanDocument: validatePlanDocument,
     rangeCellCount: rangeCellCount,
     isUndoSafe: isUndoSafe,
     canAutoApply: canAutoApply,

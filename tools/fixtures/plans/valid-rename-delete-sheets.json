@@ -1,0 +1,16 @@
+{
+  "summary": "Rename and remove tabs",
+  "operations": [
+    {
+      "op": "renameSheet",
+      "from": "Sheet1",
+      "to": "Sales",
+      "description": "Rename the tab"
+    },
+    {
+      "op": "deleteSheet",
+      "name": "Sheet2",
+      "description": "Remove the empty tab"
+    }
+  ]
+}

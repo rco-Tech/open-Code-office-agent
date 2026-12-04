@@ -1,0 +1,15 @@
+{
+  "summary": "Style the header",
+  "operations": [
+    {
+      "op": "formatRange",
+      "sheet": "Sales",
+      "range": "A1:C1",
+      "format": {
+        "bold": true,
+        "fill": "#1F3864",
+        "color": "#FFFFFF"
+      }
+    }
+  ]
+}

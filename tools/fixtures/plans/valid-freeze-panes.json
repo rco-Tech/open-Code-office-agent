@@ -1,0 +1,11 @@
+{
+  "summary": "Freeze the header",
+  "operations": [
+    {
+      "op": "freezePanes",
+      "sheet": "Sales",
+      "rows": 1,
+      "columns": 0
+    }
+  ]
+}

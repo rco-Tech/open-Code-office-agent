@@ -1,0 +1,11 @@
+{
+  "summary": "Delete two scratch columns",
+  "operations": [
+    {
+      "op": "deleteColumns",
+      "sheet": "Sales",
+      "at": "C",
+      "count": 2
+    }
+  ]
+}

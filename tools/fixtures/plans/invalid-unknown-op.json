@@ -1,0 +1,9 @@
+{
+  "summary": "Unknown operation",
+  "operations": [
+    {
+      "op": "runShell",
+      "command": "dir"
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+The duplicate formula would be =IF(COUNTIF($B$2:$B$100,B2)>1,"duplicate","").

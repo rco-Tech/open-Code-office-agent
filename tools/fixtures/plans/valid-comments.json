@@ -1,0 +1,12 @@
+{
+  "summary": "Ask about a total",
+  "operations": [
+    {
+      "op": "comments",
+      "sheet": "Sales",
+      "range": "B5",
+      "action": "add",
+      "text": "Please confirm this total."
+    }
+  ]
+}

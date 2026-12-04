@@ -1,0 +1,13 @@
+{
+  "summary": "Sort field with the wrong type",
+  "operations": [
+    {
+      "op": "sortRange",
+      "sheet": "Sales",
+      "range": "A1:B2",
+      "sort": [
+        { "key": "A", "ascending": "yes" }
+      ]
+    }
+  ]
+}

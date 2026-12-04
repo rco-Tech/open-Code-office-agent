@@ -1,0 +1,10 @@
+{
+  "summary": "Format operation without a format",
+  "operations": [
+    {
+      "op": "formatRange",
+      "sheet": "Sales",
+      "range": "A1"
+    }
+  ]
+}

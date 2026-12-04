@@ -1,0 +1,6 @@
+{
+  "summary": "Operations must be objects",
+  "operations": [
+    "setValues"
+  ]
+}

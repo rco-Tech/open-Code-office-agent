@@ -1,0 +1,18 @@
+{
+  "summary": "Sort by amount",
+  "operations": [
+    {
+      "op": "sortRange",
+      "sheet": "Sales",
+      "range": "A1:C10",
+      "sort": [
+        {
+          "key": "Amount",
+          "sortOn": "Value",
+          "ascending": false
+        }
+      ],
+      "hasHeaders": true
+    }
+  ]
+}

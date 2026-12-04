@@ -94,6 +94,7 @@ npm run test:pane      # real pane code in jsdom against fake Excel + mock OpenC
 npm run test:sandbox   # managed workspace config is deny-all and cannot go stale
 npm run test:audit     # metadata redaction, full opt-in, rotation, clear
 npm run test:events    # v1/v2 upstream event normalization
+npm run test:plan-schema # closed plan schema + golden fixtures
 npm run test:starter   # starter workbook matches manifest id/version
 npm run verify         # npm test + manifest validation
 ```

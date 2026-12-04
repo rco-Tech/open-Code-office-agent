@@ -1,0 +1,11 @@
+{
+  "summary": "Insert rows for the new quarter",
+  "operations": [
+    {
+      "op": "insertRows",
+      "sheet": "Sales",
+      "at": 5,
+      "count": 3
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "summary": "Unknown operation field",
+  "operations": [
+    {
+      "op": "setValues",
+      "sheet": "Sales",
+      "range": "A1",
+      "values": [[1]],
+      "url": "https://example.com/exfiltrate"
+    }
+  ]
+}

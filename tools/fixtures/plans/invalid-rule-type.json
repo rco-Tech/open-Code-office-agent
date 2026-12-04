@@ -1,0 +1,13 @@
+{
+  "summary": "Unknown conditional rule type",
+  "operations": [
+    {
+      "op": "conditionalFormat",
+      "sheet": "Sales",
+      "range": "A1",
+      "rule": {
+        "type": "sparkline"
+      }
+    }
+  ]
+}

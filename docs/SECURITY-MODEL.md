@@ -74,8 +74,10 @@ return text or a JSON plan. That is the intended capability.
 ### The pane is the only actuator
 
 - The model never receives an Excel or filesystem handle.
-- `src/plan.js` parses and validates the JSON plan; unknown or unbounded operations
-  are rejected.
+- `src/plan.js` parses the JSON plan against a closed schema: unknown document
+  fields, unknown operation fields, unknown operations, and wrong value types are
+  rejected with stable `E_*` codes before anything is shown for review. Inexact or
+  unbounded ranges are rejected too.
 - Destructive and structural operations are unchecked by default and never
   auto-applied.
 - Read-only mode disables apply.

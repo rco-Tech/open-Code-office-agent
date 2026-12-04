@@ -1,0 +1,11 @@
+{
+  "summary": "Add a total column",
+  "operations": [
+    {
+      "op": "setFormulas",
+      "sheet": "Sales",
+      "range": "D2:D10",
+      "formula": "=B2*C2"
+    }
+  ]
+}

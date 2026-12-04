@@ -1,0 +1,16 @@
+{
+  "summary": "Chart the totals",
+  "operations": [
+    {
+      "op": "addChart",
+      "sheet": "Sales",
+      "range": "A1:C10",
+      "chartType": "ColumnClustered",
+      "position": {
+        "startCell": "F2",
+        "endCell": "L20"
+      },
+      "name": "Totals"
+    }
+  ]
+}

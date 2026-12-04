@@ -1,0 +1,13 @@
+{
+  "summary": "Create a table",
+  "operations": [
+    {
+      "op": "addTable",
+      "sheet": "Sales",
+      "range": "A1:C10",
+      "name": "SalesTable",
+      "hasHeaders": true,
+      "style": "TableStyleMedium2"
+    }
+  ]
+}

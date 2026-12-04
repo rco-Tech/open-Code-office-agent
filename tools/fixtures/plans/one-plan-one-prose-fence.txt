@@ -1,0 +1,11 @@
+The shape looks like this:
+
+```text
+{ "operations": [] }
+```
+
+Applying one change:
+
+```json
+{ "operations": [{ "op": "addSheet", "name": "Notes" }] }
+```

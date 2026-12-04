@@ -82,9 +82,10 @@
    small set of pane events. A polling loop reads
    `GET /api/session/{id}/message` and stays the authority that finishes the turn, so
    a dropped or silent stream still produces a final answer.
-7. **Plan review.** If the reply contains a JSON plan, `plan.js` validates every
-   operation, resolves exact sheets/ranges, estimates affected cells, checks for
-   unsupported or unbounded operations, and renders a review panel.
+7. **Plan review.** If the reply contains exactly one JSON plan, `plan.js` checks it
+   against a closed schema (unknown fields, operations, and types are rejected with
+   stable error codes), resolves exact sheets/ranges, estimates affected cells, and
+   renders a review panel. Multiple candidate plans are refused rather than guessed.
 8. **Apply.** The user selects operations and clicks apply. The pane snapshots
    supported cell values/formulas and applies each operation through Office.js.
    Supported writes are read back and compared; drift checks block stale applies.
@@ -184,6 +185,7 @@ operations are unchecked by default and never auto-applied.
 | `test-starter` | Packaged and runtime starter workbook reference matches the manifest. |
 | `test-sandbox` | Managed config is created, deny-all, and stale configs are overwritten. |
 | `test-audit` | Metadata redaction, opt-in full bodies, rotation, clear, and legacy record compatibility. |
+| `test-plan-schema` | Typed plan schema and golden fixtures: valid operations, unknown fields/ops, type errors, ambiguity, limits. |
 | `test-events` | Upstream v1/v2 event normalization, unknown-type rejection, and session id extraction. |
 | `test-bridge` | Discovery, auth, v1 refusal, sandbox mismatch, SSE/polling, HTTP hardening, audit HTTP contract. |
 | `test-pane` | Real pane code in jsdom against fake Excel and a mock OpenCode. |

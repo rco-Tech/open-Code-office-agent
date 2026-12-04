@@ -71,6 +71,7 @@ npm run test:bridge
 npm run test:pane
 npm run test:audit
 npm run test:events
+npm run test:plan-schema
 npm run test:starter
 npm run sync:starter
 npm run verify

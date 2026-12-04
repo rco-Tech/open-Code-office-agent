@@ -1,0 +1,20 @@
+{
+  "summary": "Highlight low values",
+  "operations": [
+    {
+      "op": "conditionalFormat",
+      "sheet": "Sales",
+      "range": "B2:B10",
+      "action": "add",
+      "rule": {
+        "type": "cellValue",
+        "operator": "LessThan",
+        "formula1": "10",
+        "format": {
+          "fill": "#FFC7CE",
+          "color": "#9C0006"
+        }
+      }
+    }
+  ]
+}

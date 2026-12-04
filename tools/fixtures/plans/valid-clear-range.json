@@ -1,0 +1,11 @@
+{
+  "summary": "Clear the scratch area",
+  "operations": [
+    {
+      "op": "clearRange",
+      "sheet": "Sheet1",
+      "range": "H1:J20",
+      "applyTo": "Contents"
+    }
+  ]
+}
