@@ -180,9 +180,7 @@ cap is stored with `"truncated": true` and no payload.
    `.github/workflows/excel-smoke.yml`) now verifies registration and launch. Pane
    interaction is still manual; closing this item needs UI automation or a supported
    host-automation path.
-2. **Dependency upgrades.** Move `office-addin-dev-certs` to a version without the
-   `node-forge`/`uuid` advisories, or replace it with a small certificate workflow.
-3. **Code signing and packaging.** Tray service, signed installer, update channel,
+2. **Code signing and packaging.** Tray service, signed installer, update channel,
    internal catalog.
 8. **Threat-model review for any tool allow.** A future web-research or MCP feature
    must add a narrow `tool.use` allow, a data-flow note, and a test.

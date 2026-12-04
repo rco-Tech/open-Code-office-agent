@@ -43,7 +43,7 @@
     "verify": "npm test && npm run validate"
   },
   "dependencies": {
-    "office-addin-dev-certs": "^1.13.5"
+    "office-addin-dev-certs": "^3.0.1"
   },
   "devDependencies": {
     "fflate": "^0.8.3",

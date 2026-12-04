@@ -30,7 +30,7 @@ session agent.
 | Pane isolation | CSP: `default-src 'self'`, `connect-src 'self'`, scripts limited to self plus `appsforoffice.microsoft.com`. |
 | Write path | Reviewable JSON plans, per-operation selection, destructive operations unchecked by default, read-only mode, bounded snapshots. |
 | Tests | 62/65 checks passed on the audit machine. The 3 failures were the suite colliding with a real OpenCode service on a default test port, not a functional failure. |
-| Dependencies | One runtime dependency, Microsoft's `office-addin-dev-certs`. `npm audit --omit=dev`: 4 moderate issues in the `node-forge` / `uuid` tree, no high/critical. |
+| Dependencies | One runtime dependency, Microsoft's `office-addin-dev-certs` v3. `npm audit --omit=dev`: no vulnerabilities. v3 no longer pulls the `applicationinsights` telemetry client. |
 
 ## Findings
 

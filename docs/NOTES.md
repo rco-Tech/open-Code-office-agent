@@ -66,10 +66,9 @@
 - `npm run verify`: passed (tests + manifest validation).
 - `npm run smoke:excel`: 15/15 on Windows 11 with Excel 16.0.20625 (x64). Covers
   registration and launch only.
-- Current branch: `feat/untrusted-context-and-limits` (untrusted prompt labels,
-  canary injection test, bridge prompt budgets), stacked on
-  `feat/excel-smoke-runner`, stacked on `feat/typed-plan-schema`, stacked on
-  `feat/v2-sse-events`, stacked on `feat/audit-redaction`.
+- `office-addin-dev-certs` 3.0.1: `npm audit` reports 0 vulnerabilities and the
+  `applicationinsights` telemetry client is gone from the runtime tree.
+- Current branch: `chore/dev-certs-3`, on top of `main` at `512cd1e`.
 - The add-in registers and launches with a real Excel 16 host; task-pane
   interaction is still verified manually (`docs/DEVELOPMENT.md`).
 
@@ -135,8 +134,10 @@ The repo has an `upstream` remote to the original project for reference. Add you
 - `AUDIT_CONTENT=full` stores prompt and response bodies in plaintext by explicit
   operator opt-in; the default audit log stores metadata only.
 - Audit retention is size-based, not time-based.
-- `office-addin-dev-certs` pulls `node-forge`/`uuid` advisories (moderate).
-- No real-Excel CI; host quirks remain manual.
+- `office-addin-dev-certs` is now v3: no `uuid`, no `applicationinsights` telemetry
+  client, and `npm audit` is clean.
+- Real-Excel automation covers host registration and launch only; pane interaction
+  is still manual.
 - The pane is a 139 KB single file; refactor before adding many features.
 - No code signing or update channel.
 - The bridge token is not a local-process secret; same-user processes can read the

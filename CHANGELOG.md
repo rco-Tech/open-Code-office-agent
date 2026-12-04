@@ -47,6 +47,17 @@ semantic versioning once it reaches 1.0.
 
 ### Changed
 
+- `office-addin-dev-certs` 1.13.5 → 3.0.1. The certificate API the bridge uses is
+  unchanged. The upgrade drops `uuid` and the `applicationinsights` telemetry
+  client that the old `office-addin-usage-data` chain pulled in.
+
+### Security
+
+- `npm audit --omit=dev` now reports 0 vulnerabilities (was 4 moderate: `node-forge`
+  and `uuid`).
+
+### Changed
+
 - Audit record format is v2. Pre-v2 records remain readable and are not rewritten.
 - The pane now sends a per-turn request identifier; the bridge stores only its
   SHA-256-derived hash.
@@ -105,7 +116,8 @@ v1.2.0 (commit `71fb0b1`, MIT). See `NOTICE.md`.
 - OpenCode v2 SSE event names are not fully handled; polling recovers the answer
   (fixed in Unreleased).
 - Audit log is plaintext and unbounded (fixed in Unreleased).
-- `office-addin-dev-certs` carries moderate `node-forge`/`uuid` advisories.
+- `office-addin-dev-certs` carries moderate `node-forge`/`uuid` advisories
+  (fixed in Unreleased).
 - No real-Excel CI; manual smoke test required.
 - No code signing or update channel.
 

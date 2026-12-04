@@ -35,8 +35,8 @@ call and a managed session location.
       data in the prompt.
 - [x] Handle OpenCode v2 SSE events (`session.text.delta`, `session.tool.*`,
       `session.execution.*`); keep polling as fallback.
-- [ ] Update `office-addin-dev-certs` or replace it to clear the `node-forge`/`uuid`
-      advisories.
+- [x] Update `office-addin-dev-certs` to 3.0.1 and fix `node-forge`; `npm audit
+      --omit=dev` reports no vulnerabilities and the telemetry chain is gone.
 - [x] Add a canary prompt-injection/exfiltration test (`test-pane`).
 - [x] Add a real-Excel smoke test runner (self-hosted Windows runner). Checks
       registration and launch; pane behavior stays manual.
