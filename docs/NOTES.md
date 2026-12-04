@@ -3,16 +3,16 @@
 **Setup date:** 2026-12-03
 **Folder:** `C:\Projects\openCode office agent`
 **Baseline:** `analystsandeep/opencode-excel-addon` v1.2.0, commit `71fb0b1` (MIT)
-**Fork version:** 0.1.0
+**Fork version:** 0.1.8
 
 ## What changed from upstream
 
 ### Product identity
 
-- Package `opencode-office-agent`, version `0.1.0`.
+- Package `opencode-office-agent`, version `0.1.8`.
 - Manifest display name/provider `OpenCode Office Agent`, new GUID
   `6fb8aa46-7a24-41b4-9012-779b8e219461`, manifest version `1.0.0.0` (Office's
-  validator requires >= 1.0.0.0; product semver is `0.1.0`).
+  validator requires >= 1.0.0.0; product semver is `0.1.8`).
 - Bridge port `3017` (upstream used `3000`).
 - Starter workbook renamed to `OpenCode Office Agent.xlsx`; its embedded reference
   was synced to the new manifest.

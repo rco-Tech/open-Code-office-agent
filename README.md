@@ -2,7 +2,7 @@
 
 A local, review-first Excel agent. The model plans; the task pane applies.
 
-> **Status: v0.1.0 — hardened baseline, pre-alpha.** This is a product fork of
+> **Status: v0.1.8 — hardened baseline, pre-alpha.** This is a product fork of
 > [`analystsandeep/opencode-excel-addon`](https://github.com/analystsandeep/opencode-excel-addon)
 > v1.2.0 (MIT). The Office.js plumbing, workbook context, change-plan executor, and
 > test harness come from that project. The security model, session handling, and

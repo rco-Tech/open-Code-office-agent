@@ -6,6 +6,8 @@ semantic versioning once it reaches 1.0.
 
 ## [Unreleased]
 
+## [0.1.8] — 2026-12-04
+
 ### Added
 
 - Metadata-only audit records by default: event type, timestamp, SHA-256-derived
