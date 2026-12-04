@@ -32,6 +32,12 @@ semantic versioning once it reaches 1.0.
   review panel appears. Multiple candidate plans in one answer are refused.
 - Golden plan fixtures and `npm run test:plan-schema` covering every operation plus
   malformed, adversarial, oversized, and ambiguous documents.
+- `npm run smoke:excel` (`tools/excel-smoke.ps1`): a Windows-only host test that
+  validates the manifest, registers the add-in, starts the bridge against the
+  offline mock, and confirms desktop Excel opens the starter workbook. Registration
+  and launch only; pane behavior remains manual.
+- `.github/workflows/excel-smoke.yml` for a self-hosted Windows runner labelled
+  `self-hosted`, `windows`, `excel`.
 
 ### Changed
 

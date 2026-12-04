@@ -39,6 +39,7 @@
     "test:regress": "node tools/test-regress.mjs",
     "test:ux": "node tools/test-ux.mjs",
     "test:e2e": "bash tools/smoke-test.sh",
+    "smoke:excel": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/excel-smoke.ps1",
     "verify": "npm test && npm run validate"
   },
   "dependencies": {

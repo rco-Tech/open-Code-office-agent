@@ -172,8 +172,10 @@ cap is stored with `"truncated": true` and no payload.
 1. **Label all workbook context as untrusted.** Normal sheet samples are currently
    under `## Workbook context`; add the same “data, not instructions” label used for
    explicit reads and comments.
-2. **Real Excel CI.** Run the manual smoke test on a Windows runner with Excel
-   installed, or a self-hosted runner.
+2. **Real Excel CI.** A self-hosted runner (`tools/excel-smoke.ps1`,
+   `.github/workflows/excel-smoke.yml`) now verifies registration and launch. Pane
+   interaction is still manual; closing this item needs UI automation or a supported
+   host-automation path.
 3. **Dependency upgrades.** Move `office-addin-dev-certs` to a version without the
    `node-forge`/`uuid` advisories, or replace it with a small certificate workflow.
 4. **Code signing and packaging.** Tray service, signed installer, update channel,

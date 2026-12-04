@@ -97,6 +97,7 @@ npm run test:events    # v1/v2 upstream event normalization
 npm run test:plan-schema # closed plan schema + golden fixtures
 npm run test:starter   # starter workbook matches manifest id/version
 npm run verify         # npm test + manifest validation
+npm run smoke:excel    # Windows only: register the add-in and launch real Excel
 ```
 
 Run `npm run sync:starter` after changing `<Id>` or `<Version>` in `manifest.xml`.
@@ -116,8 +117,45 @@ Test workspaces are isolated with `OPENCODE_OFFICE_WORKSPACE`. If you add a test
 that starts the bridge, set this variable to a temp directory. Do not let a test
 write to `%LOCALAPPDATA%\OpenCodeExcel\workspace`.
 
-The suite does **not** run Excel. The fake Excel object model in `test-format.mjs`
-and `test-pane.mjs` covers deterministic behavior, not host quirks.
+The offline suite does **not** run Excel. The fake Excel object model in
+`test-format.mjs` and `test-pane.mjs` covers deterministic behavior, not host
+quirks. A separate Windows-only smoke test covers host registration and launch.
+
+## Automated real-Excel smoke test (Windows only)
+
+`npm run smoke:excel` (or `tools/excel-smoke.ps1`) checks the host wiring the
+offline suites cannot:
+
+1. Excel is installed, at least major version 16 (ExcelApi 1.7), and no Excel
+   process is already running.
+2. `manifest.xml` validates.
+3. The add-in registers under `HKCU\Software\Microsoft\Office\16.0\Wef\Developer`
+   and reads back with the right path.
+4. `tools/start.mjs --prepare-starter` produces a workbook whose embedded
+   reference matches the manifest id and version.
+5. The bridge starts against `tools/mock-opencode.mjs` and reports `connected`.
+6. Excel opens the starter workbook, checked through the window title.
+
+It then closes Excel, stops the bridge and mock, and removes the registration it
+created (unless `-KeepRegistered` / `-KeepExcelOpen`).
+
+**Scope limit:** it does not click through the task pane. The ribbon button, a live
+prompt, plan review, apply, undo, and drift checks stay manual (next section). The
+script prints this limit in its own summary.
+
+**Runner requirements:** Windows with desktop Excel, Node 20.19+, and an
+*interactive* session. Excel cannot create a window from Session 0, so a runner
+installed as a service without desktop interaction fails the window-title check.
+The first run needs network access for `npm run validate`
+(`npx office-addin-manifest`) and may need one admin prompt to trust the
+`office-addin-dev-certs` certificate.
+
+CI uses `.github/workflows/excel-smoke.yml` (`workflow_dispatch`, labels
+`self-hosted`, `windows`, `excel`) and uploads the bridge, mock, and workspace logs
+as `excel-smoke-logs`.
+
+Options: `-BridgePort`, `-MockPort`, `-LaunchWaitSeconds`, `-BridgeWaitSeconds`,
+`-MinimumMajorVersion`, `-KeepRegistered`, `-KeepExcelOpen`.
 
 ## Manual Excel smoke test
 

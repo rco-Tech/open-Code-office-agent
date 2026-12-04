@@ -37,7 +37,8 @@ call and a managed session location.
 - [ ] Update `office-addin-dev-certs` or replace it to clear the `node-forge`/`uuid`
       advisories.
 - [ ] Add a canary prompt-injection/exfiltration test.
-- [ ] Add a real-Excel smoke test runner (self-hosted Windows runner).
+- [x] Add a real-Excel smoke test runner (self-hosted Windows runner). Checks
+      registration and launch; pane behavior stays manual.
 - [ ] Add bridge-side prompt/attachment rate and size limits.
 
 Exit criteria: the open items in `docs/SECURITY-MODEL.md` are closed or explicitly

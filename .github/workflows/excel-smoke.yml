@@ -1,0 +1,44 @@
+name: Real Excel smoke test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: excel-smoke
+  cancel-in-progress: false
+
+jobs:
+  excel:
+    # Self-hosted Windows runner with desktop Excel installed. The runner must
+    # run in an interactive session: Excel cannot create a window from Session 0,
+    # and the window-title check would then fail for the wrong reason.
+    runs-on: [self-hosted, windows, excel]
+    timeout-minutes: 25
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Register the add-in and launch Excel
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File ./tools/excel-smoke.ps1
+
+      - name: Upload smoke-test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: excel-smoke-logs
+          path: ${{ runner.temp }}/excel-smoke-logs
+          if-no-files-found: ignore

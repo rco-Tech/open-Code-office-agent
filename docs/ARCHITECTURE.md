@@ -191,6 +191,7 @@ operations are unchecked by default and never auto-applied.
 | `test-pane` | Real pane code in jsdom against fake Excel and a mock OpenCode. |
 | `test-regress` | Targeted regressions from upstream. |
 | `test-ux` | Accessibility, layout, and interaction checks. |
+| `excel-smoke` | Windows host test: manifest, registration, bridge against the mock, Excel opens the starter workbook. Not part of `npm test`. |
 
 The suite is offline and uses mocks. It does not prove behavior against a real Excel
 host; see [DEVELOPMENT.md](DEVELOPMENT.md#manual-excel-smoke-test).

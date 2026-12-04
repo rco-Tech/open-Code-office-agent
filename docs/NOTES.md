@@ -64,11 +64,14 @@
   `test-starter` 7/7, `test-pane` all passed, `test-regress` 16/16, `test-ux`
   16/16, plus the unit and formatter suites.
 - `npm run verify`: passed (tests + manifest validation).
-- Current branch: `feat/typed-plan-schema` (closed plan schema + golden fixtures),
-  stacked on `feat/v2-sse-events`, stacked on `feat/audit-redaction` (metadata-only
-  audit records, full-content opt-in, ~5 MB rotation, Clear audit log).
-- Not yet tested against a real Excel host in this folder. The manual smoke test is
-  in `docs/DEVELOPMENT.md`.
+- `npm run smoke:excel`: 15/15 on Windows 11 with Excel 16.0.20625 (x64). Covers
+  registration and launch only.
+- Current branch: `feat/excel-smoke-runner` (real-Excel host smoke test + CI
+  workflow), stacked on `feat/typed-plan-schema`, stacked on `feat/v2-sse-events`,
+  stacked on `feat/audit-redaction` (metadata-only audit records, full-content
+  opt-in, ~5 MB rotation, Clear audit log).
+- The add-in registers and launches with a real Excel 16 host; task-pane
+  interaction is still verified manually (`docs/DEVELOPMENT.md`).
 
 The baseline commit uses a local placeholder Git identity (`Robert
 <robert@localhost>`) because this machine has no global `user.name`/`user.email`.
@@ -124,6 +127,7 @@ The repo has an `upstream` remote to the original project for reference. Add you
 
 ## Known issues
 
+- Pane interaction is not automated; the host smoke test stops at workbook launch.
 - `plan.apply` is still split across `applyOps` and `snapshotCells`; the single
   precondition/postcondition API in M2 is not built yet.
 - Dry-run impact estimation is review-only; ranges are not resolved against the

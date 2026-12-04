@@ -75,6 +75,7 @@ npm run test:plan-schema
 npm run test:starter
 npm run sync:starter
 npm run verify
+npm run smoke:excel
 ```
 
 `npm run sync:starter` after changing `<Id>` or `<Version>` in `manifest.xml`.
