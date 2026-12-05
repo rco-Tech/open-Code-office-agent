@@ -12,6 +12,12 @@ semantic versioning once it reaches 1.0.
   that declares variants (`low`, `high`, `max`, …). The choice is stored per model
   and sent as `model.variant`; the bridge validates it against the OpenCode model
   catalog and rejects unknown values instead of letting them be silently ignored.
+- Model entries that exist under more than one provider are labelled with their
+  provider, and the default entry names its provider. OpenCode serves the same
+  model id on a capped free tier and on the subscription tier; the two rows were
+  previously identical in the dropdown.
+- Usage-cap errors name the cause and point at the subscription provider instead of
+  only repeating the provider message.
 
 ### Fixed
 

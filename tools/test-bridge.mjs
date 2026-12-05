@@ -678,11 +678,23 @@ async function main() {
     await waitForStatus((s) => s && s.connected);
 
     const models = await (await fetch(`${BRIDGE}/api/models`)).json();
-    ok("models endpoint returns enabled models", models.models.length === 4, JSON.stringify(models));
+    // Five enabled entries: the mock lists one model under two providers so the
+    // pane's free-vs-subscription disambiguation is exercised.
+    ok("models endpoint returns enabled models", models.models.length === 5, JSON.stringify(models));
     ok("models carry id + providerID", models.models.every((m) => m.id && m.providerID && m.name), JSON.stringify(models));
     ok("disabled models are hidden", !models.models.some((m) => m.id === "disabled-model"), JSON.stringify(models));
     ok("free OpenCode models are marked for safe fallback", models.models.filter((m) => m.providerID === "opencode").every((m) => m.isFree === true), JSON.stringify(models));
     ok("paid models are never marked free", models.models.find((m) => m.id === "paid-dashboard")?.isFree === false, JSON.stringify(models));
+    ok(
+      "the same model id can be listed under two providers",
+      models.models.filter((m) => m.id === "flint-40b-free").map((m) => m.providerID).sort(),
+      ["opencode", "opencode-go"]
+    );
+    ok(
+      "a paid provider copy of a free id is not marked free",
+      models.models.find((m) => m.id === "flint-40b-free" && m.providerID === "opencode-go")?.isFree === false,
+      JSON.stringify(models.models)
+    );
     check("default model is returned in compact form", models.defaultModel && models.defaultModel.id, "flint-40b-free");
 
     const session = await newSession();

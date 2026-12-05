@@ -842,8 +842,45 @@ async function main() {
     sel.dispatchEvent(new window.Event("change"));
     check("approval mode is persisted", window.localStorage.getItem("opencode.excel.approval"), "auto");
 
+    /* --- free tier vs subscription tier must be distinguishable ----------- */
+    console.log("\n-- provider disambiguation --");
+    const optionText = (option) => String(option.textContent || "");
+    const flintOptions = Array.from(modelSelect.options).filter((option) => /flint-40b-free/.test(option.value));
+    ok("the same model id is listed for both providers", flintOptions.length === 2, JSON.stringify(flintOptions.map(optionText)));
+    ok(
+      "duplicate labels name their provider",
+      flintOptions.some((option) => /· opencode$/.test(optionText(option))) &&
+        flintOptions.some((option) => /· opencode-go$/.test(optionText(option))),
+      JSON.stringify(flintOptions.map(optionText))
+    );
+    ok(
+      "the default option names its provider",
+      /· \w/.test(optionText(modelSelect.options[0])),
+      optionText(modelSelect.options[0])
+    );
+
+    /* --- free-tier usage cap points at the subscription tier -------------- */
+    console.log("\n-- free tier usage cap --");
+    const freeFlint = flintOptions.find((option) => JSON.parse(option.value)[0] === "opencode");
+    modelSelect.value = freeFlint.value;
+    modelSelect.dispatchEvent(new window.Event("change"));
+    window.document.getElementById("input").value = "USAGE_LIMIT_REQUEST: hit the cap";
+    window.document.getElementById("btnSend").click();
+    await waitTurn();
+    const capBanner = window.document.getElementById("banner").textContent;
+    ok("usage cap keeps the provider message", /Free usage limit reached/.test(capBanner), capBanner);
+    ok(
+      "usage cap explains the free-vs-subscription split",
+      /capped free tier/.test(capBanner) && /subscription provider/.test(capBanner),
+      capBanner
+    );
+
     /* --- reasoning effort (model variants) ------------------------------- */
     console.log("\n-- reasoning effort --");
+    // Start from a model without variants so these assertions do not depend on
+    // whichever model the previous section left selected.
+    modelSelect.value = smartModel.value;
+    modelSelect.dispatchEvent(new window.Event("change"));
     const effortSelect = window.document.getElementById("effortSelect");
     ok("effort is hidden for a model without variants", effortSelect.classList.contains("hidden"), effortSelect.className);
     const flintModel = Array.from(modelSelect.options).find((option) => /flint-40b-free/.test(option.value));

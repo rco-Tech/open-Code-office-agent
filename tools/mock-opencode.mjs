@@ -38,6 +38,7 @@ const BORDER_PLAN_MARKER = "BORDER_PLAN_REQUEST";
 const DESTRUCTIVE_PLAN_MARKER = "DESTRUCTIVE_PLAN_REQUEST";
 const FALLBACK_MARKER = "FALLBACK_REQUEST";
 const EMPTY_MARKER = "EMPTY_REQUEST";
+const USAGE_LIMIT_MARKER = "USAGE_LIMIT_REQUEST";
 const PLAN_ANSWER = "```json\n" +
 JSON.stringify({
   summary: "Add Budget sheet and rewrite the top-left table",
@@ -76,6 +77,9 @@ JSON.stringify({
 
 const MODELS = [
   { id: "flint-40b-free", providerID: "opencode", name: "Flint 40B Free", enabled: true, status: "active", variants: [{ id: "low", settings: { reasoningEffort: "low" } }, { id: "high", settings: { reasoningEffort: "high" } }, { id: "max", settings: { reasoningEffort: "max" } }], cost: [{ input: 0, output: 0, cache: { read: 0, write: 0 } }] },
+  // Same id and name under a second provider, like the real free vs subscription
+  // tiers. Used to check that the pane disambiguates the two entries.
+  { id: "flint-40b-free", providerID: "opencode-go", name: "Flint 40B Free", enabled: true, status: "active", cost: [{ input: 1, output: 2, cache: { read: 0, write: 0 } }] },
   { id: "mimo-v2.6-flash-free", providerID: "opencode", name: "MiMo V2.6 Flash Free", enabled: true, status: "active", cost: [{ input: 0, output: 0, cache: { read: 0, write: 0 } }] },
   { id: "mock-smart", providerID: "mock", name: "Mock Smart", enabled: true, status: "active", cost: [{ input: 0, output: 0, cache: { read: 0, write: 0 } }] },
   { id: "paid-dashboard", providerID: "openai", name: "Paid Dashboard", enabled: true, status: "active", cost: [{ input: 1, output: 2, cache: { read: 0.1, write: 1 } }] },
@@ -277,7 +281,9 @@ const server = http.createServer(async (req, res) => {
     assistantError =
       process.env.MOCK_FAIL === "1" || (body.text.includes(FALLBACK_MARKER) && selectedModel.id === "flint-40b-free")
         ? { type: "provider", message: "503 Upstream request failed: Endpoint is unavailable", status: 503 }
-        : null;
+        : body.text.includes(USAGE_LIMIT_MARKER)
+          ? { type: "provider", message: "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.", status: 429 }
+          : null;
     if (body.text.includes(FALLBACK_MARKER) && selectedModel.id === "flint-40b-free") {
       assistantError.message = "Upstream request failed: Model is unavailable.";
     }

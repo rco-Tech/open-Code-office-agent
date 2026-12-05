@@ -209,6 +209,7 @@ If any step fails, capture the bridge log and the pane console before changing c
 | Tests fail on port 49375/49376 | A real OpenCode service is running. Tests use `TEST_DEFAULT_PORT`; set it to a free port. |
 | “No reply was returned” with a thinking model | Reasoning models can spend minutes before their first text token. The bridge waits `EMPTY_TURN_GRACE_MS` (default 4 min) before declaring a turn silent; raise it if your model thinks longer. |
 | Effort selector is missing | Only models that declare `variants` offer one. OpenCode exposes effort as a per-model variant with `settings.reasoningEffort`; the bridge reports `variants` on `/api/models` and validates whatever the pane sends. |
+| “Free usage limit reached” while subscribed | The same model id is served by two providers: the capped free tier and the subscription tier. Pick the copy labelled with the subscription provider (or **Default model**, which names its provider). |
 
 ## Release checklist
 

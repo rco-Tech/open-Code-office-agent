@@ -726,21 +726,43 @@
       if (isRecoverableModelFailure("", state.lastError) && !state.fallbackAttempted) {
         $("activity").textContent = "Model unavailable — finding a free fallback…";
       } else {
-        banner(state.lastError, "err");
+        showError(state.lastError);
       }
     } else if (evt.type === "done") {
       var doneText = evt.text != null ? evt.text : state.answer;
       var doneError = evt.error || (!doneText ? state.lastError : null);
       if (startFreeModelFallback(doneText, doneError)) return;
-      if (!doneText && doneError) banner(errorMessage(doneError), "err");
-      finalize(doneText, doneError);
-    }
+      if (!doneText && doneError) showError(errorMessage(doneError));
+      finalize(doneText, doneError);    }
   }
 
   function errorMessage(error) {
     if (!error) return "";
     if (typeof error === "string") return error;
     return String(error.message || error.error || error.type || error);
+  }
+
+  /**
+   * OpenCode serves the same model on a capped free tier and on the paid Go
+   * tier with identical ids, so a usage cap is really a provider-choice
+   * problem. Say that instead of only echoing the provider's message.
+   */
+  function usageLimitHint(text) {
+    if (!/usage limit|free usage|quota|rate limit|upgrade|subscribe/i.test(String(text || ""))) return "";
+    var current = selectedModel();
+    if (current && current.providerID !== "opencode") return "";
+    var sameModelPaid = state.modelCatalog.some(function (model) {
+      return model && model.id === (current && current.id) && model.providerID !== "opencode";
+    });
+    if (sameModelPaid) {
+      return " This model is on OpenCode's capped free tier. Pick the same model under the " +
+        "subscription provider (or Default model) to use your paid plan.";
+    }
+    return " Pick another model, or connect a provider in OpenCode.";
+  }
+
+  function showError(text) {
+    banner(String(text) + usageLimitHint(text), "err");
   }
 
   function isRecoverableModelFailure(text, error) {
@@ -758,6 +780,14 @@
 
   function modelLabel(model) {
     return String((model && (model.name || model.id || model.modelID)) || "fallback model");
+  }
+
+  /** Dropdown text for a catalog entry, before any provider disambiguation. */
+  function modelLabelText(model) {
+    if (!model) return "";
+    return model.name && model.name !== model.id
+      ? String(model.name) + " (" + String(model.id) + ")"
+      : String(model.id);
   }
 
   function chooseFreeFallback(failedModel) {
@@ -2969,8 +2999,22 @@
       select.innerHTML = '<option value="">Default model</option>';
       if (data.defaultModel) {
         var defaultID = data.defaultModel.name || data.defaultModel.id || data.defaultModel.modelID;
-        if (defaultID) select.options[0].textContent = String(defaultID);
+        var defaultProvider = data.defaultModel.providerID;
+        if (defaultID) {
+          select.options[0].textContent = defaultProvider
+            ? String(defaultID) + " \u00b7 " + String(defaultProvider)
+            : String(defaultID);
+        }
       }
+
+      // OpenCode serves the same model under several providers (a capped free
+      // tier and a subscription tier). Their ids and names are identical, so an
+      // unqualified label would hide which one the user is picking.
+      var labelCounts = {};
+      state.modelCatalog.forEach(function (model) {
+        var text = modelLabelText(model);
+        labelCounts[text] = (labelCounts[text] || 0) + 1;
+      });
 
       var groups = {};
       var providers = [];
@@ -2988,9 +3032,9 @@
         groups[provider].forEach(function (model) {
           var option = document.createElement("option");
           option.value = JSON.stringify([model.providerID, model.id]);
-          option.textContent = model.name && model.name !== model.id
-            ? model.name + " (" + model.id + ")"
-            : model.id;
+          var text = modelLabelText(model);
+          option.textContent = labelCounts[text] > 1 ? text + " \u00b7 " + model.providerID : text;
+          option.title = model.providerID + "/" + model.id;
           group.appendChild(option);
         });
         select.appendChild(group);
