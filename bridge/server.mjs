@@ -1059,10 +1059,14 @@ function startReconcile(sessionID, turn) {
             turn.reasoningChars = reasoning;
             turn.lastChange = Date.now();
             stablePolls = 0;
-            if (!turn.text && Date.now() - turn.lastReasoningEmit > REASONING_NOTICE_MS) {
-              turn.lastReasoningEmit = Date.now();
-              emit(turn, { type: "status", text: "Thinking\u2026" });
-            }
+          }
+          // Heartbeat while there is no text yet, whether or not reasoning is
+          // growing. A hung provider produces nothing at all, and an unchanging
+          // "Thinking" is what makes a stall look like work in progress.
+          if (!turn.text && Date.now() - turn.lastReasoningEmit > REASONING_NOTICE_MS) {
+            turn.lastReasoningEmit = Date.now();
+            const waited = Math.round((Date.now() - turn.startedAt) / 1000);
+            emit(turn, { type: "status", text: `Thinking\u2026 ${waited}s` });
           }
 
           if (snapshot.error?.message) turn.lastError = snapshot.error.message;

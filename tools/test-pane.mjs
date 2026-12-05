@@ -529,7 +529,7 @@ async function main() {
     ok("summary prompt requests range citations", summaryPrompt.includes("compact source range citation"), summaryPrompt.slice(-700));
 
     /* --- unavailable default model automatically falls back ---------------- */
-    console.log("\n-- free model fallback --");
+    console.log("\n-- model fallback --");
     const promptsBeforeFallback = requests.filter((r) => /\/api\/prompt$/.test(r.url)).length;
     const usersBeforeFallback = window.document.querySelectorAll(".msg.user").length;
     input.value = "FALLBACK_REQUEST create a basic website dashboard template";
@@ -538,14 +538,17 @@ async function main() {
     const fallbackRequests = requests.filter((r) => /\/api\/prompt$/.test(r.url)).slice(promptsBeforeFallback).map((r) => JSON.parse(r.body));
     check("unavailable model is retried exactly once", fallbackRequests.length, 2);
     ok("fallback retries the identical prompt", fallbackRequests.length === 2 && fallbackRequests[0].text === fallbackRequests[1].text);
-    check("fallback uses the preferred free OpenCode model", fallbackRequests[1] && fallbackRequests[1].model, { providerID: "opencode", id: "mimo-v2.6-flash-free" });
+    // The subscription tier is preferred: the capped free tier is what usually
+    // failed in the first place. GLM-5.3-Flash is the top of that order.
+    check("fallback prefers the subscription-tier GLM model", fallbackRequests[1] && fallbackRequests[1].model, { providerID: "opencode-go", id: "glm-5.3-flash" });
     ok("fallback never selects the paid catalog model", !fallbackRequests.some((body) => body.model && body.model.id === "paid-dashboard"));
+    ok("fallback never stays on the failed model", !fallbackRequests.slice(1).some((body) => body.model && body.model.id === "flint-40b-free"));
     check("fallback keeps one user message", window.document.querySelectorAll(".msg.user").length, usersBeforeFallback + 1);
-    ok("model selector visibly updates to fallback", /mimo-v2\.6-flash-free/.test(window.document.getElementById("modelSelect").value), window.document.getElementById("modelSelect").value);
-    ok("fallback choice is persisted", /mimo-v2\.6-flash-free/.test(window.localStorage.getItem("opencode.excel.model") || ""));
+    ok("model selector visibly updates to fallback", /glm-5\.3-flash/.test(window.document.getElementById("modelSelect").value), window.document.getElementById("modelSelect").value);
+    ok("fallback choice is persisted", /glm-5\.3-flash/.test(window.localStorage.getItem("opencode.excel.model") || ""));
     const fallbackAssistant = Array.from(window.document.querySelectorAll(".msg.assistant .bubble")).pop();
     ok("fallback answer completes normally", fallbackAssistant.textContent.includes("flags duplicates"), fallbackAssistant.textContent.slice(0, 80));
-    ok("fallback is explained to the user", /Retrying once with free MiMo/i.test(window.document.getElementById("banner").textContent), window.document.getElementById("banner").textContent);
+    ok("fallback is explained to the user", /Retrying once with GLM-5\.3-Flash/i.test(window.document.getElementById("banner").textContent), window.document.getElementById("banner").textContent);
 
     const flintOption = Array.from(window.document.getElementById("modelSelect").options).find((option) => /flint-40b-free/.test(option.value));
     window.document.getElementById("modelSelect").value = flintOption.value;
@@ -556,7 +559,7 @@ async function main() {
     await waitTurn();
     const emptyRequests = requests.filter((r) => /\/api\/prompt$/.test(r.url)).slice(promptsBeforeEmpty).map((r) => JSON.parse(r.body));
     check("empty response is also retried exactly once", emptyRequests.length, 2);
-    check("empty response uses the safe free fallback", emptyRequests[1] && emptyRequests[1].model, { providerID: "opencode", id: "mimo-v2.6-flash-free" });
+    check("empty response uses the same preferred fallback", emptyRequests[1] && emptyRequests[1].model, { providerID: "opencode-go", id: "glm-5.3-flash" });
     const emptyFallbackAssistant = Array.from(window.document.querySelectorAll(".msg.assistant .bubble")).pop();
     ok("empty-response fallback produces an answer", emptyFallbackAssistant.textContent.includes("flags duplicates"), emptyFallbackAssistant.textContent.slice(0, 80));
 

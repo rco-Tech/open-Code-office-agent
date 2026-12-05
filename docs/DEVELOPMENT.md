@@ -210,6 +210,8 @@ If any step fails, capture the bridge log and the pane console before changing c
 | “No reply was returned” with a thinking model | Reasoning models can spend minutes before their first text token. The bridge waits `EMPTY_TURN_GRACE_MS` (default 4 min) before declaring a turn silent; raise it if your model thinks longer. |
 | Effort selector is missing | Only models that declare `variants` offer one. OpenCode exposes effort as a per-model variant with `settings.reasoningEffort`; the bridge reports `variants` on `/api/models` and validates whatever the pane sends. |
 | “Free usage limit reached” while subscribed | The same model id is served by two providers: the capped free tier and the subscription tier. Pick the copy labelled with the subscription provider (or **Default model**, which names its provider). |
+| The model stopped answering and the pane switched models | That is the one-shot automatic fallback. It prefers the subscription tier (GLM-5.3-Flash first), never retries a model that already failed this session, and never picks a paid third-party provider. |
+| “Thinking… 90s” and nothing else | The provider accepted the prompt but has produced no text or reasoning. A turn with no tokens at all ends after `EMPTY_TURN_GRACE_MS` (default 4 min) and then tries the fallback. |
 
 ## Release checklist
 

@@ -80,6 +80,8 @@ const MODELS = [
   // Same id and name under a second provider, like the real free vs subscription
   // tiers. Used to check that the pane disambiguates the two entries.
   { id: "flint-40b-free", providerID: "opencode-go", name: "Flint 40B Free", enabled: true, status: "active", cost: [{ input: 1, output: 2, cache: { read: 0, write: 0 } }] },
+  // Subscription-tier fast model: the preferred automatic fallback.
+  { id: "glm-5.3-flash", providerID: "opencode-go", name: "GLM-5.3-Flash", enabled: true, status: "active", cost: [{ input: 1, output: 2, cache: { read: 0, write: 0 } }] },
   { id: "mimo-v2.6-flash-free", providerID: "opencode", name: "MiMo V2.6 Flash Free", enabled: true, status: "active", cost: [{ input: 0, output: 0, cache: { read: 0, write: 0 } }] },
   { id: "mock-smart", providerID: "mock", name: "Mock Smart", enabled: true, status: "active", cost: [{ input: 0, output: 0, cache: { read: 0, write: 0 } }] },
   { id: "paid-dashboard", providerID: "openai", name: "Paid Dashboard", enabled: true, status: "active", cost: [{ input: 1, output: 2, cache: { read: 0.1, write: 1 } }] },

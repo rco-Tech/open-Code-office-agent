@@ -16,11 +16,18 @@ semantic versioning once it reaches 1.0.
   provider, and the default entry names its provider. OpenCode serves the same
   model id on a capped free tier and on the subscription tier; the two rows were
   previously identical in the dropdown.
+- Automatic fallback now prefers the subscription tier (`opencode-go`), with
+  GLM-5.3-Flash first, and only falls back to the capped free tier as a last
+  resort. A model that already failed in the session is never retried, so a
+  broken model cannot be picked twice.
 - Usage-cap errors name the cause and point at the subscription provider instead of
   only repeating the provider message.
 
 ### Fixed
 
+- A turn with no text yet now reports elapsed thinking time in both the transcript
+  and the activity line. A provider that accepts a prompt and then emits nothing
+  used to look identical to a busy model until the silence timer expired.
 - Turns from thinking models were aborted mid-reasoning. The reconciler treated
   "no answer text yet" as "produced nothing" after 60 seconds and ended the turn,
   which killed the provider step (`Step interrupted`) before the model ever emitted

@@ -678,9 +678,20 @@ async function main() {
     await waitForStatus((s) => s && s.connected);
 
     const models = await (await fetch(`${BRIDGE}/api/models`)).json();
-    // Five enabled entries: the mock lists one model under two providers so the
-    // pane's free-vs-subscription disambiguation is exercised.
-    ok("models endpoint returns enabled models", models.models.length === 5, JSON.stringify(models));
+    // The mock lists one model under two providers, and a Go-tier fast model, so
+    // the pane's provider disambiguation and fallback order are exercised.
+    check(
+      "models endpoint returns every enabled model",
+      models.models.map((m) => m.providerID + "/" + m.id).sort(),
+      [
+        "mock/mock-smart",
+        "openai/paid-dashboard",
+        "opencode-go/flint-40b-free",
+        "opencode-go/glm-5.3-flash",
+        "opencode/flint-40b-free",
+        "opencode/mimo-v2.6-flash-free",
+      ]
+    );
     ok("models carry id + providerID", models.models.every((m) => m.id && m.providerID && m.name), JSON.stringify(models));
     ok("disabled models are hidden", !models.models.some((m) => m.id === "disabled-model"), JSON.stringify(models));
     ok("free OpenCode models are marked for safe fallback", models.models.filter((m) => m.providerID === "opencode").every((m) => m.isFree === true), JSON.stringify(models));

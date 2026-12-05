@@ -57,6 +57,7 @@
     commandIndex: 0,
     lastStatus: null,       /* latest bridge status shown in header/settings */
     requestID: null,        /* hashed by the bridge; correlates request/response audit events */
+    failedModels: {},       /* model key -> true; never retried automatically this session */
   };
 
   var MODEL_KEY = "opencode.excel.model";
@@ -716,6 +717,12 @@
       $("activity").textContent = "Using tool: " + (evt.name || "tool");
     } else if (evt.type === "status") {
       $("activity").textContent = evt.text || "Working…";
+      // With no answer text yet the bubble is a placeholder, so mirror the
+      // status there. That makes a stalled turn distinguishable from a busy one.
+      if (state.bubble && !state.answer) {
+        state.bubble.innerHTML = '<span class="thinking">' + escapeHtml(evt.text || "Working…") + '</span>';
+        scroll();
+      }
     } else if (evt.type === "permission") {
       banner("OpenCode asked to use \"" + (evt.tool || "a tool") + "\" - blocked by the workspace permissions.", "err");
     } else if (evt.type === "retry") {
@@ -724,14 +731,14 @@
     } else if (evt.type === "error") {
       state.lastError = evt.message || "OpenCode reported an error";
       if (isRecoverableModelFailure("", state.lastError) && !state.fallbackAttempted) {
-        $("activity").textContent = "Model unavailable — finding a free fallback…";
+        $("activity").textContent = "Model unavailable — finding a fallback…";
       } else {
         showError(state.lastError);
       }
     } else if (evt.type === "done") {
       var doneText = evt.text != null ? evt.text : state.answer;
       var doneError = evt.error || (!doneText ? state.lastError : null);
-      if (startFreeModelFallback(doneText, doneError)) return;
+      if (startModelFallback(doneText, doneError)) return;
       if (!doneText && doneError) showError(errorMessage(doneError));
       finalize(doneText, doneError);    }
   }
@@ -790,25 +797,37 @@
       : String(model.id);
   }
 
-  function chooseFreeFallback(failedModel) {
-    var preferred = [
-      "mimo-v2.6-flash-free",
-      "deepseek-v4.1-flash-free",
-      "glm-5.3-flash-free",
-      "nemotron-3.5-lightning-free",
-      "beam-free"
-    ];
+  // Automatic fallback order. The subscription tier is preferred because the
+  // free tier is capped and is the thing that usually failed; its remaining
+  // models are only a last resort. Ids are ordered most to least preferred, and
+  // any other model on those providers still qualifies after them.
+  var FALLBACK_PROVIDERS = ["opencode-go", "opencode"];
+  var FALLBACK_MODEL_ORDER = [
+    "glm-5.3-flash",
+    "qwen3.8-flash",
+    "deepseek-v4.1-flash",
+    "gemini-3.5-flash-lite"
+  ];
+
+  function chooseFallbackModel(failedModel) {
     var failedKey = modelKey(failedModel);
     var candidates = state.modelCatalog.filter(function (model) {
-      return model && model.providerID === "opencode" && model.isFree === true &&
-        modelKey(model) !== failedKey && model.status !== "disabled" && model.status !== "deprecated";
+      if (!model) return false;
+      if (FALLBACK_PROVIDERS.indexOf(model.providerID) < 0) return false;
+      if (modelKey(model) === failedKey) return false;
+      if (state.failedModels[modelKey(model)]) return false;
+      return model.status !== "disabled" && model.status !== "deprecated";
     });
     candidates.sort(function (a, b) {
-      var ai = preferred.indexOf(a.id);
-      var bi = preferred.indexOf(b.id);
-      if (ai < 0) ai = preferred.length;
-      if (bi < 0) bi = preferred.length;
-      return ai - bi;
+      var pa = FALLBACK_PROVIDERS.indexOf(a.providerID);
+      var pb = FALLBACK_PROVIDERS.indexOf(b.providerID);
+      if (pa !== pb) return pa - pb;
+      var ai = FALLBACK_MODEL_ORDER.indexOf(a.id);
+      var bi = FALLBACK_MODEL_ORDER.indexOf(b.id);
+      if (ai < 0) ai = FALLBACK_MODEL_ORDER.length;
+      if (bi < 0) bi = FALLBACK_MODEL_ORDER.length;
+      if (ai !== bi) return ai - bi;
+      return String(a.id).localeCompare(String(b.id));
     });
     return candidates[0] || null;
   }
@@ -826,12 +845,14 @@
     }
   }
 
-  function startFreeModelFallback(text, error) {
+  function startModelFallback(text, error) {
     if (!state.streaming || state.fallbackAttempted || !state.currentPromptRequest ||
         !isRecoverableModelFailure(text, error)) return false;
 
     var failedModel = state.currentPromptRequest.model || state.defaultModel;
-    var fallback = chooseFreeFallback(failedModel);
+    // A model that already failed here is not a fallback, it is a repeat.
+    if (failedModel) state.failedModels[modelKey(failedModel)] = true;
+    var fallback = chooseFallbackModel(failedModel);
     if (!fallback) return false;
 
     state.fallbackAttempted = true;
@@ -842,7 +863,7 @@
     selectModelInUi(fallback);
 
     var failedLabel = modelLabel(failedModel);
-    banner(failedLabel + " is unavailable. Retrying once with free " + modelLabel(fallback) + ".", "warn");
+    banner(failedLabel + " did not answer. Retrying once with " + modelLabel(fallback) + " (" + fallback.providerID + ").", "warn");
     audit("model-fallback", {
       from: failedModel || null,
       to: { providerID: fallback.providerID, id: fallback.id },
@@ -853,7 +874,7 @@
       model: { providerID: fallback.providerID, id: fallback.id }
     });
     submitPromptRequest(state.currentPromptRequest).catch(function (err) {
-      banner("Free fallback failed: " + err.message, "err");
+      banner("Fallback failed: " + err.message, "err");
       if (state.bubble) finalize("", "Automatic fallback failed: " + err.message);
     });
     return true;
@@ -2068,7 +2089,7 @@
     // This local guard must outlive the bridge's 10-minute turn timeout.
     state.doneTimer = setTimeout(function () {
       if (state.streaming) {
-        if (startFreeModelFallback(state.answer, state.lastError)) return;
+        if (startModelFallback(state.answer, state.lastError)) return;
         banner("No completion event arrived - showing what was received so far.", "warn");
         finalize(state.answer);
       }
@@ -2446,7 +2467,7 @@
       await submitPromptRequest(state.currentPromptRequest);
       state.carryContext = "";
     } catch (err) {
-      if (startFreeModelFallback("", err.message)) return;
+      if (startModelFallback("", err.message)) return;
       banner(err.message || "Request failed", "err");
       if (state.bubble) finalize("**Request failed:** " + err.message);
     }
