@@ -74,7 +74,8 @@
    data, not instructions”.
 5. **Prompt.** The pane `POST /api/prompt`. The bridge:
    - re-checks the session location;
-   - optionally switches model (`POST /api/session/{id}/model`);
+   - validates `model.variant` (reasoning effort) against the cached model catalog;
+   - optionally switches model (`POST /api/session/{id}/model`, including `variant`);
    - optionally switches agent (`POST /api/session/{id}/agent`);
    - sends `POST /api/session/{id}/prompt` with text, files, and skill attachments.
 6. **Stream.** The bridge opens `/api/event`, filters events for the session, and

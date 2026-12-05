@@ -60,6 +60,7 @@
   };
 
   var MODEL_KEY = "opencode.excel.model";
+  var EFFORT_KEY = "opencode.excel.effort";
   var SESSION_KEY = "opencode.excel.session";
   var SESSIONS_KEY = "opencode.excel.sessions";
   var SESSIONS_ACTIVE_KEY = "opencode.excel.sessions.active";
@@ -789,6 +790,7 @@
       if (select.options[i].value === value) {
         select.value = value;
         rememberModel();
+        renderEffortOptions();
         return;
       }
     }
@@ -2856,12 +2858,98 @@
     try {
       var pair = JSON.parse(value);
       if (pair && pair.length === 2 && pair[0] && pair[1]) {
-        return { providerID: String(pair[0]), id: String(pair[1]) };
+        var model = { providerID: String(pair[0]), id: String(pair[1]) };
+        var variant = selectedVariant(model);
+        if (variant) model.variant = variant;
+        return model;
       }
     } catch (err) {
       /* ignore a corrupt saved value */
     }
     return null;
+  }
+
+  /* ---------------------------------------------------- reasoning effort */
+
+  // OpenCode exposes effort as a per-model variant. The pane only offers the
+  // variants the bridge reported, and the bridge validates whatever it receives.
+  function effortStore() {
+    try {
+      var raw = localStorage.getItem(EFFORT_KEY);
+      var parsed = raw ? JSON.parse(raw) : null;
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch (err) {
+      return {};
+    }
+  }
+
+  function modelKeyOf(model) {
+    return model ? String(model.providerID) + "/" + String(model.id) : "";
+  }
+
+  function variantsFor(model) {
+    if (!model) return [];
+    var key = modelKeyOf(model);
+    var found = null;
+    state.modelCatalog.forEach(function (candidate) {
+      if (!found && modelKeyOf(candidate) === key) found = candidate;
+    });
+    return found && Array.isArray(found.variants) ? found.variants : [];
+  }
+
+  function selectedVariant(model) {
+    var select = $("effortSelect");
+    if (!select || select.classList.contains("hidden")) return null;
+    return select.value || null;
+  }
+
+  function renderEffortOptions() {
+    var select = $("effortSelect");
+    if (!select) return;
+    var model = null;
+    var value = $("modelSelect").value;
+    if (value) {
+      try {
+        var pair = JSON.parse(value);
+        model = pair && pair.length === 2 ? { providerID: String(pair[0]), id: String(pair[1]) } : null;
+      } catch (err) { model = null; }
+    }
+    var variants = variantsFor(model);
+    if (!variants.length) {
+      select.innerHTML = "";
+      select.classList.add("hidden");
+      return;
+    }
+    var saved = effortStore()[modelKeyOf(model)] || "";
+    select.innerHTML = '<option value="">Default effort</option>';
+    variants.forEach(function (variant) {
+      var option = document.createElement("option");
+      option.value = String(variant.id);
+      option.textContent = variant.reasoningEffort
+        ? String(variant.id) + " (" + String(variant.reasoningEffort) + ")"
+        : String(variant.id);
+      select.appendChild(option);
+    });
+    var known = variants.some(function (variant) { return String(variant.id) === saved; });
+    select.value = known ? saved : "";
+    select.classList.remove("hidden");
+  }
+
+  function rememberEffort() {
+    var select = $("effortSelect");
+    if (!select) return;
+    var value = $("modelSelect").value;
+    if (!value) return;
+    var store = effortStore();
+    var key = null;
+    try {
+      var pair = JSON.parse(value);
+      if (pair && pair.length === 2) key = String(pair[0]) + "/" + String(pair[1]);
+    } catch (err) { key = null; }
+    if (!key) return;
+    if (select.value) store[key] = select.value;
+    else delete store[key];
+    try { localStorage.setItem(EFFORT_KEY, JSON.stringify(store)); } catch (err) { /* storage can be disabled inside Office */ }
   }
 
   function rememberModel() {
@@ -2872,7 +2960,6 @@
       /* storage can be disabled inside Office */
     }
   }
-
   async function loadModels() {
     try {
       var data = await api("/api/models");
@@ -2919,6 +3006,7 @@
           }
         }
       }
+      renderEffortOptions();
     } catch (err) {
       /* models are optional; the service default still works */
     }
@@ -3017,6 +3105,9 @@
       }
     });
     $("modelSelect").addEventListener("change", rememberModel);
+    $("modelSelect").addEventListener("change", renderEffortOptions);
+    var effortSelect = $("effortSelect");
+    if (effortSelect) effortSelect.addEventListener("change", rememberEffort);
     $("chkReadOnly").addEventListener("change", function () {
       state.readOnly = $("chkReadOnly").checked;
       saveSetting(READONLY_KEY, state.readOnly);

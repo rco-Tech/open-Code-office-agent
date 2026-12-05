@@ -235,12 +235,14 @@ async function latestAssistantState(sessionID, turn) {
 
 /** Switches the model used by subsequent turns on a v2 session. */
 async function switchSessionModel(sessionID, model) {
+  const selection = { id: model.id, providerID: model.providerID };
+  if (model.variant) selection.variant = model.variant;
   let lastError = null;
   for (const pathname of [`/api/session/${sessionID}/model`, `/session/${sessionID}/model`]) {
     try {
       const { status, text } = await oc(pathname, {
         method: "POST",
-        body: { model: { id: model.id, providerID: model.providerID } },
+        body: { model: selection },
         timeout: 10000,
       });
       if (status >= 200 && status < 300) return { ok: true };
@@ -252,6 +254,66 @@ async function switchSessionModel(sessionID, model) {
     }
   }
   return { ok: false, error: lastError || "model switching is not supported" };
+}
+
+/* ------------------------------------------------------- model catalog ---- */
+
+/**
+ * Effort control lives in OpenCode's per-model `variants` (each carries a
+ * `settings.reasoningEffort`). The catalog is cached briefly so validating a
+ * variant does not cost an upstream request on every prompt.
+ */
+const MODEL_CATALOG_TTL_MS = 30000;
+let modelCatalog = { at: 0, models: null };
+
+function variantsOf(raw) {
+  if (!Array.isArray(raw?.variants)) return [];
+  return raw.variants
+    .filter((v) => v && typeof v.id === "string" && v.id)
+    .map((v) => ({
+      id: v.id,
+      reasoningEffort: typeof v.settings?.reasoningEffort === "string" ? v.settings.reasoningEffort : null,
+    }))
+    .slice(0, 12);
+}
+
+async function rawModelCatalog({ fresh = false } = {}) {
+  if (!fresh && modelCatalog.models && Date.now() - modelCatalog.at < MODEL_CATALOG_TTL_MS) {
+    return modelCatalog.models;
+  }
+  for (const p of ["/api/model", "/model"]) {
+    try {
+      const { status, json } = await oc(p, { timeout: 8000 });
+      if (status !== 200) continue;
+      const list = unwrap(json);
+      const models = Array.isArray(list) ? list.filter((m) => m && (m.id || m.modelID) && m.providerID) : [];
+      modelCatalog = { at: Date.now(), models };
+      return models;
+    } catch {
+      /* try next path */
+    }
+  }
+  return null;
+}
+
+/**
+ * A variant is model-controlled surface, and OpenCode accepts unknown values
+ * silently, so validate against the catalog and fail closed.
+ */
+async function validateVariant(providerID, id, variant) {
+  if (!/^[A-Za-z0-9._-]{1,32}$/.test(variant)) {
+    return { ok: false, error: "variant must be 1-32 letters, digits, dots, dashes, or underscores" };
+  }
+  if (variant === "default") return { ok: true };
+  const models = await rawModelCatalog();
+  if (!models) return { ok: false, error: "could not read the OpenCode model catalog to validate the variant" };
+  const raw = models.find((m) => (m.id || m.modelID) === id && m.providerID === providerID);
+  if (!raw) return { ok: false, error: `unknown model ${providerID}/${id}` };
+  const ids = variantsOf(raw).map((v) => v.id);
+  if (ids.indexOf(variant) < 0) {
+    return { ok: false, error: `${providerID}/${id} does not offer variant '${variant}' (available: ${ids.join(", ") || "none"})` };
+  }
+  return { ok: true };
 }
 
 /** Compare two paths, case-insensitively on Windows. */
@@ -624,6 +686,7 @@ async function handleApi(req, res, url) {
               providerID: m.providerID,
               name: m.name || m.id || m.modelID,
               status: m.status || null,
+              variants: variantsOf(m),
               // Automatic fallback requires both OpenCode's explicit free ID
               // and no positive catalog price. Other providers are never
               // selected automatically, even when their current cost is zero.
@@ -722,6 +785,13 @@ async function handleApi(req, res, url) {
     }
     if (model && (!model.id || !model.providerID)) {
       return sendJson(res, 400, { error: "model must include id and providerID" });
+    }
+    if (model && model.variant != null) {
+      if (typeof model.variant !== "string") {
+        return sendJson(res, 400, { error: "model.variant must be a string" });
+      }
+      const variant = await validateVariant(model.providerID, model.id, model.variant);
+      if (!variant.ok) return sendJson(res, 400, { error: variant.error });
     }
     if (!Array.isArray(files) || files.length > MAX_ATTACHMENTS_PER_PROMPT) {
       return sendJson(res, 400, { error: `files must contain at most ${MAX_ATTACHMENTS_PER_PROMPT} attachments` });

@@ -842,6 +842,40 @@ async function main() {
     sel.dispatchEvent(new window.Event("change"));
     check("approval mode is persisted", window.localStorage.getItem("opencode.excel.approval"), "auto");
 
+    /* --- reasoning effort (model variants) ------------------------------- */
+    console.log("\n-- reasoning effort --");
+    const effortSelect = window.document.getElementById("effortSelect");
+    ok("effort is hidden for a model without variants", effortSelect.classList.contains("hidden"), effortSelect.className);
+    const flintModel = Array.from(modelSelect.options).find((option) => /flint-40b-free/.test(option.value));
+    ok("a model with variants is offered", !!flintModel, `options: ${modelSelect.options.length}`);
+    modelSelect.value = flintModel.value;
+    modelSelect.dispatchEvent(new window.Event("change"));
+    ok("effort appears for a model with variants", !effortSelect.classList.contains("hidden"), effortSelect.className);
+    check(
+      "effort lists the declared variants",
+      Array.from(effortSelect.options).map((option) => option.value),
+      ["", "low", "high", "max"]
+    );
+    ok(
+      "effort labels carry the reasoning effort",
+      /high \(high\)/.test(Array.from(effortSelect.options).map((option) => option.textContent).join("|")),
+      Array.from(effortSelect.options).map((option) => option.textContent).join("|")
+    );
+    effortSelect.value = "high";
+    effortSelect.dispatchEvent(new window.Event("change"));
+    ok("effort choice is persisted", /"opencode\/flint-40b-free":"high"/.test(window.localStorage.getItem("opencode.excel.effort") || ""), window.localStorage.getItem("opencode.excel.effort"));
+    window.document.getElementById("input").value = "hello with effort";
+    window.document.getElementById("btnSend").click();
+    await waitTurn();
+    check("prompt sends the reasoning effort", lastPromptBody() && lastPromptBody().model, {
+      providerID: "opencode",
+      id: "flint-40b-free",
+      variant: "high",
+    });
+    modelSelect.value = smartModel.value;
+    modelSelect.dispatchEvent(new window.Event("change"));
+    ok("effort hides again for a model without variants", effortSelect.classList.contains("hidden"), effortSelect.className);
+
     /* --- audit log is metadata-only and can be cleared -------------------- */
     console.log("\n-- audit log privacy and clear --");
     window.document.getElementById("btnAuditLog").click();

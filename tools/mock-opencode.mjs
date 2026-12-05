@@ -75,7 +75,7 @@ JSON.stringify({
 "\n```\n";
 
 const MODELS = [
-  { id: "flint-40b-free", providerID: "opencode", name: "Flint 40B Free", enabled: true, status: "active", cost: [{ input: 0, output: 0, cache: { read: 0, write: 0 } }] },
+  { id: "flint-40b-free", providerID: "opencode", name: "Flint 40B Free", enabled: true, status: "active", variants: [{ id: "low", settings: { reasoningEffort: "low" } }, { id: "high", settings: { reasoningEffort: "high" } }, { id: "max", settings: { reasoningEffort: "max" } }], cost: [{ input: 0, output: 0, cache: { read: 0, write: 0 } }] },
   { id: "mimo-v2.6-flash-free", providerID: "opencode", name: "MiMo V2.6 Flash Free", enabled: true, status: "active", cost: [{ input: 0, output: 0, cache: { read: 0, write: 0 } }] },
   { id: "mock-smart", providerID: "mock", name: "Mock Smart", enabled: true, status: "active", cost: [{ input: 0, output: 0, cache: { read: 0, write: 0 } }] },
   { id: "paid-dashboard", providerID: "openai", name: "Paid Dashboard", enabled: true, status: "active", cost: [{ input: 1, output: 2, cache: { read: 0.1, write: 1 } }] },
@@ -228,6 +228,13 @@ const server = http.createServer(async (req, res) => {
     );
     if (!known) return send(res, 400, { error: `unknown model ${model.providerID}/${model.id}` });
     selectedModel = { id: known.id, providerID: known.providerID };
+    if (model.variant) {
+      const allowed = (known.variants || []).map((v) => v.id);
+      if (allowed.indexOf(model.variant) < 0) {
+        return send(res, 400, { error: `unknown variant ${model.variant} for ${known.providerID}/${known.id}` });
+      }
+      selectedModel.variant = model.variant;
+    }
     return noContent(res);
   }
 

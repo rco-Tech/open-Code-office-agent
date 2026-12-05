@@ -702,6 +702,69 @@ async function main() {
     ok("switched turn returns the v2 text content", !!done && done.text.includes("Initech"), done && done.text.slice(0, 80));
   });
 
+  /* 11b. reasoning effort (model variants) --------------------------------- */
+  await scenario("effort: variants are exposed, validated, and passed through", async (kill) => {
+    const home = path.join(TMP, "effort");
+    fs.mkdirSync(home, { recursive: true });
+    const mock = start("mock-opencode.mjs", { PORT: MOCK_PORT, MOCK_PASSWORD: "secret", MOCK_DELAY: "20" });
+    kill.push(mock);
+    await sleep(600);
+    const bridge = startBridge({ OPENCODE_SERVICE_URL: MOCK_URL, OPENCODE_SERVICE_PASSWORD: "secret" }, home);
+    kill.push(bridge.proc);
+    await waitForStatus((s) => s && s.connected);
+
+    const models = await (await fetch(`${BRIDGE}/api/models`)).json();
+    const flint = models.models.find((m) => m.id === "flint-40b-free");
+    ok("models expose their effort variants", !!flint && Array.isArray(flint.variants), JSON.stringify(flint));
+    check("variant ids are reported", flint && flint.variants.map((v) => v.id), ["low", "high", "max"]);
+    check(
+      "variant reasoning effort is reported",
+      flint && flint.variants.map((v) => v.reasoningEffort),
+      ["low", "high", "max"]
+    );
+    const plain = models.models.find((m) => m.id === "mock-smart");
+    check("models without variants report an empty list", plain && plain.variants, []);
+
+    const session = await newSession();
+    const posted = async (body) =>
+      fetch(`${BRIDGE}/api/prompt`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+
+    const bogus = await posted({
+      sessionID: session.sessionID,
+      text: "hello",
+      model: { providerID: "opencode", id: "flint-40b-free", variant: "ultra" },
+    });
+    ok("an unknown variant is refused", bogus.status === 400, `status ${bogus.status}`);
+    const bogusBody = await bogus.json();
+    ok("the refusal names the available variants", /low, high, max/.test(bogusBody.error || ""), bogusBody.error);
+
+    const noVariants = await posted({
+      sessionID: session.sessionID,
+      text: "hello",
+      model: { providerID: "mock", id: "mock-smart", variant: "high" },
+    });
+    ok("a variant on a model without variants is refused", noVariants.status === 400, `status ${noVariants.status}`);
+
+    const good = await posted({
+      sessionID: session.sessionID,
+      text: "hello",
+      model: { providerID: "opencode", id: "flint-40b-free", variant: "high" },
+    });
+    ok("a declared variant is accepted", good.status === 200, JSON.stringify(await good.json()));
+
+    const auth = "Basic " + Buffer.from("opencode:secret").toString("base64");
+    const state = await (await fetch(`${MOCK_URL}/api/test/state`, { headers: { authorization: auth } })).json();
+    check("the variant reaches the OpenCode session", state.model, {
+      id: "flint-40b-free",
+      providerID: "opencode",
+      variant: "high",
+    });
+  });
+
   /* 12. agent list ---------------------------------------------------------- */
   await scenario("agents: list only visible primary/all agents", async (kill) => {
     const home = path.join(TMP, "agents-list");

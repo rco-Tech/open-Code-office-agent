@@ -208,6 +208,7 @@ If any step fails, capture the bridge log and the pane console before changing c
 | Port 3017 in use | Another bridge is running. Close it or set `PORT` for both the bridge and the manifest (manifest must match). |
 | Tests fail on port 49375/49376 | A real OpenCode service is running. Tests use `TEST_DEFAULT_PORT`; set it to a free port. |
 | “No reply was returned” with a thinking model | Reasoning models can spend minutes before their first text token. The bridge waits `EMPTY_TURN_GRACE_MS` (default 4 min) before declaring a turn silent; raise it if your model thinks longer. |
+| Effort selector is missing | Only models that declare `variants` offer one. OpenCode exposes effort as a per-model variant with `settings.reasoningEffort`; the bridge reports `variants` on `/api/models` and validates whatever the pane sends. |
 
 ## Release checklist
 

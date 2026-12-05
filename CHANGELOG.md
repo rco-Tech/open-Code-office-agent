@@ -6,6 +6,13 @@ semantic versioning once it reaches 1.0.
 
 ## [Unreleased]
 
+### Added
+
+- Reasoning effort control. The composer shows an effort selector for any model
+  that declares variants (`low`, `high`, `max`, …). The choice is stored per model
+  and sent as `model.variant`; the bridge validates it against the OpenCode model
+  catalog and rejects unknown values instead of letting them be silently ignored.
+
 ### Fixed
 
 - Turns from thinking models were aborted mid-reasoning. The reconciler treated
