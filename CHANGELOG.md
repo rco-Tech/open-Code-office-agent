@@ -6,6 +6,15 @@ semantic versioning once it reaches 1.0.
 
 ## [Unreleased]
 
+### Fixed
+
+- Turns from thinking models were aborted mid-reasoning. The reconciler treated
+  "no answer text yet" as "produced nothing" after 60 seconds and ended the turn,
+  which killed the provider step (`Step interrupted`) before the model ever emitted
+  a text part. Observed on `deepseek-v4.1-flash`, which produced 38,019 characters
+  of reasoning and no answer. Reasoning is now counted as activity, and a silent
+  turn is only declared after `EMPTY_TURN_GRACE_MS` (default 4 minutes).
+
 ## [0.1.8] — 2026-12-04
 
 ### Added

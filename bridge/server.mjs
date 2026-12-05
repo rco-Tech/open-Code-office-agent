@@ -153,8 +153,8 @@ function messageTime(info) {
  * v1 messages carry `parts: [...]`. Only text parts are user-visible: reasoning
  * must never leak into the answer bubble.
  */
-function textFromMessage(message) {
-  if (!message) return "";
+function messageParts(message) {
+  if (!message) return [];
   const info = message.info || message;
   const items = Array.isArray(message.content)
     ? message.content
@@ -165,11 +165,28 @@ function textFromMessage(message) {
         : Array.isArray(info.parts)
           ? info.parts
           : [];
-  return items
-    .filter((part) => part && part.type === "text" && typeof part.text === "string")
+  return items.filter((part) => part && typeof part === "object");
+}
+
+function textFromMessage(message) {
+  return messageParts(message)
+    .filter((part) => part.type === "text" && typeof part.text === "string")
     .map((part) => part.text)
     .join("\n")
     .trim();
+}
+
+/**
+ * Length of the model's reasoning stream, if it emits one.
+ *
+ * Reasoning is never shown to the user, but it is real work: a thinking model
+ * can spend minutes there before its first text token. The turn reconciler uses
+ * this to distinguish "still working" from "produced nothing".
+ */
+function reasoningCharsFromMessage(message) {
+  return messageParts(message)
+    .filter((part) => part.type === "reasoning" && typeof part.text === "string")
+    .reduce((total, part) => total + part.text.length, 0);
 }
 
 /**
@@ -199,10 +216,11 @@ async function latestAssistantState(sessionID, turn) {
           chosen = { message, info };
         }
       }
-      if (!chosen) return { text: "", error: null, retry: null, completed: false };
+      if (!chosen) return { text: "", reasoning: 0, error: null, retry: null, completed: false };
 
       return {
         text: textFromMessage(chosen.message),
+        reasoning: reasoningCharsFromMessage(chosen.message),
         error: chosen.info.error || null,
         retry: chosen.info.retry || null,
         completed: !!chosen.info.time?.completed,
@@ -282,6 +300,13 @@ const turns = new Map(); // sessionID -> state
 const TURN_TIMEOUT_MS = 10 * 60 * 1000;
 let eventPathIndex = 0; // set from discovery: v2 uses /api/event, v1 uses /event
 
+/**
+ * How long a turn may run with no text, no reasoning, and no retry before it is
+ * treated as silent. Thinking models routinely reason for minutes before their
+ * first text token, so this must not be a short "no output" timer.
+ */
+const EMPTY_TURN_GRACE_MS = positiveInt(process.env.EMPTY_TURN_GRACE_MS, 4 * 60 * 1000);
+
 const promptWindows = new Map(); // sessionID -> admitted prompt timestamps
 
 /**
@@ -310,6 +335,8 @@ function getTurn(sessionID) {
     turns.set(sessionID, {
       active: false,
       text: "",
+      reasoningChars: 0,
+      lastReasoningEmit: 0,
       lastChange: 0,
       idleSeen: false,
       startedAt: 0,
@@ -779,6 +806,8 @@ async function handleApi(req, res, url) {
     const turn = getTurn(id);
     turn.active = true;
     turn.text = "";
+    turn.reasoningChars = 0;
+    turn.lastReasoningEmit = 0;
     turn.idleSeen = false;
     turn.cancelled = false;
     turn.lastError = null;
@@ -930,11 +959,16 @@ function startUpstreamStream(sessionID, turn) {
  * explicit session.idle event, the answer text holding steady across several
  * polls, an overall timeout, or a turn that produced nothing at all. Never rely
  * on SSE alone - OpenCode v2 closes /api/event mid-turn, so idle can be missed.
+ *
+ * A growing reasoning stream is treated as progress, not as silence. Ending the
+ * turn while the model is still thinking aborts the provider step, which is what
+ * "produced nothing" used to do to thinking models after only 60 seconds.
  */
 function startReconcile(sessionID, turn) {
   let stopped = false;
   let stablePolls = 0;
   const STABLE_POLLS_TO_FINISH = 8; // ~10s of no growth
+  const REASONING_NOTICE_MS = 5000; // throttle the "thinking" status
 
   const loop = async () => {
     while (!stopped) {
@@ -950,6 +984,17 @@ function startReconcile(sessionID, turn) {
             stablePolls += 1;
           }
 
+          const reasoning = Number(snapshot.reasoning) || 0;
+          if (reasoning > turn.reasoningChars) {
+            turn.reasoningChars = reasoning;
+            turn.lastChange = Date.now();
+            stablePolls = 0;
+            if (!turn.text && Date.now() - turn.lastReasoningEmit > REASONING_NOTICE_MS) {
+              turn.lastReasoningEmit = Date.now();
+              emit(turn, { type: "status", text: "Thinking\u2026" });
+            }
+          }
+
           if (snapshot.error?.message) turn.lastError = snapshot.error.message;
           if (snapshot.retry) emitRetry(turn, snapshot.retry);
 
@@ -957,9 +1002,11 @@ function startReconcile(sessionID, turn) {
             turn.idleSeen && Date.now() - turn.lastChange > 1500 && (!!turn.text || !!turn.lastError);
           const settled = !!snapshot.text && stablePolls >= STABLE_POLLS_TO_FINISH && Date.now() - turn.startedAt > 3000;
           const timedOut = Date.now() - turn.startedAt > TURN_TIMEOUT_MS;
-          const producedNothing = !snapshot.text && !snapshot.retry && Date.now() - turn.startedAt > 60000;
+          const silent =
+            !snapshot.text && !turn.reasoningChars && !snapshot.retry &&
+            Date.now() - turn.startedAt > EMPTY_TURN_GRACE_MS;
           const retryingTooLong = !!snapshot.retry && Date.now() - turn.startedAt > 120000;
-          if (snapshot.completed || idleLongEnough || settled || timedOut || producedNothing || retryingTooLong) {
+          if (snapshot.completed || idleLongEnough || settled || timedOut || silent || retryingTooLong) {
             turn.active = false;
             const error =
               turn.lastError ||

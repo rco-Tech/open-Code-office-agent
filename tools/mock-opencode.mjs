@@ -17,6 +17,11 @@ const DELAY = Number(process.env.MOCK_DELAY || 40);
 // "v2" emits session.text.delta / session.tool.* / session.execution.*;
 // "v1" (default) emits message.part.updated so the legacy path stays covered.
 const EVENT_PROTOCOL = process.env.MOCK_EVENT_PROTOCOL === "v2" ? "v2" : "v1";
+// Simulates a thinking model: the assistant message carries reasoning for this
+// long before any text part appears.
+const REASONING_MS = Number(process.env.MOCK_REASONING_MS || 0);
+// Simulates a turn where the assistant never produces a message at all.
+const NO_ASSISTANT = process.env.MOCK_NO_ASSISTANT === "1";
 
 const ANSWER = [
   "Here is a formula that flags duplicates in column B:\n\n",
@@ -78,6 +83,7 @@ const MODELS = [
 ];
 
 let assistantText = "";
+let assistantReasoning = "";
 let assistantCreated = 0;
 let assistantCompleted = 0;
 let assistantError = null;
@@ -291,6 +297,10 @@ const server = http.createServer(async (req, res) => {
 
     // Stream the canned answer with deltas, then go idle.
     (async () => {
+      if (REASONING_MS > 0) {
+        assistantReasoning = "weighing the workbook columns ".repeat(40);
+        await new Promise((r) => setTimeout(r, REASONING_MS));
+      }
       emitExecution("started");
       emitTool("read", "started");
       for (const chunk of ANSWER) {
@@ -319,6 +329,15 @@ const server = http.createServer(async (req, res) => {
       type: "idle",
       time: { created: assistantCompleted || now },
     });
+    if (NO_ASSISTANT) {
+      messages.push({
+        id: "msg_user",
+        type: "user",
+        time: { created: now - 5 },
+        text: lastPromptText || "hello",
+      });
+      return send(res, 200, { data: messages, cursor: null });
+    }
     if (assistantCreated) {
       messages.push({
         id: "msg_assistant",
@@ -330,8 +349,9 @@ const server = http.createServer(async (req, res) => {
           ...(assistantCompleted ? { completed: assistantCompleted } : {}),
         },
         content: [
+          ...(assistantReasoning ? [{ type: "reasoning", text: assistantReasoning }] : []),
           { type: "reasoning", text: "Thinking about the spreadsheet request." },
-          { type: "text", text: assistantText },
+          ...(assistantText ? [{ type: "text", text: assistantText }] : []),
         ],
         ...(assistantError ? { error: assistantError } : {}),
       });

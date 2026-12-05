@@ -207,6 +207,7 @@ If any step fails, capture the bridge log and the pane console before changing c
 | Starter workbook version error | `npm run sync:starter`, then `npm run test:starter`; reopen the runtime copy, not an old Recent item. |
 | Port 3017 in use | Another bridge is running. Close it or set `PORT` for both the bridge and the manifest (manifest must match). |
 | Tests fail on port 49375/49376 | A real OpenCode service is running. Tests use `TEST_DEFAULT_PORT`; set it to a free port. |
+| “No reply was returned” with a thinking model | Reasoning models can spend minutes before their first text token. The bridge waits `EMPTY_TURN_GRACE_MS` (default 4 min) before declaring a turn silent; raise it if your model thinks longer. |
 
 ## Release checklist
 

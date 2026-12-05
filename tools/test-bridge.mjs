@@ -542,9 +542,82 @@ async function main() {
     ok("no raw upstream event names reach the pane", types.every((t) => known.has(t)), JSON.stringify(types));
   });
 
-  /* 10c. bridge-side prompt limits ------------------------------------------ */
-  await scenario("limits: oversized prompts, attachment count, and per-session rate", async (kill) => {
-    const home = path.join(TMP, "limits");
+  /* 10c. thinking models must not be aborted ------------------------------- */
+  await scenario("reasoning: a long thinking phase is not mistaken for silence", async (kill) => {
+    const home = path.join(TMP, "reasoning");
+    fs.mkdirSync(home, { recursive: true });
+    // The mock reasons for 5s before emitting any text; the bridge's silence
+    // grace is 1.5s, so a naive "no text means no work" rule would abort it.
+    const mock = start("mock-opencode.mjs", {
+      PORT: MOCK_PORT,
+      MOCK_PASSWORD: "secret",
+      MOCK_DELAY: "20",
+      MOCK_REASONING_MS: "5000",
+    });
+    kill.push(mock);
+    await sleep(600);
+    const bridge = startBridge(
+      {
+        OPENCODE_SERVICE_URL: MOCK_URL,
+        OPENCODE_SERVICE_PASSWORD: "secret",
+        EMPTY_TURN_GRACE_MS: "1500",
+      },
+      home
+    );
+    kill.push(bridge.proc);
+    await waitForStatus((s) => s && s.connected);
+
+    const session = await newSession();
+    await prompt(session.sessionID, "hello");
+    const events = await collectEvents(session.sessionID, 40000);
+    const done = events.find((e) => e.type === "done");
+    const types = events.map((e) => e.type);
+
+    ok("turn completes during reasoning", !!done, JSON.stringify(types));
+    ok(
+      "turn is not aborted for producing nothing",
+      !!done && !/produced no|no reply/i.test(done.error || ""),
+      JSON.stringify(done && done.error)
+    );
+    ok("final text still arrives after thinking", !!done && done.text.includes("Initech"), done && done.text.slice(0, 80));
+    ok("reasoning progress is surfaced as status", types.includes("status"), JSON.stringify(types));
+    ok("no reasoning text reaches the pane", !JSON.stringify(events).includes("weighing the workbook"), "reasoning leaked");
+  });
+
+  /* 10d. a genuinely silent turn must still end ---------------------------- */
+  await scenario("reasoning: a turn with no assistant message still ends", async (kill) => {
+    const home = path.join(TMP, "silent");
+    fs.mkdirSync(home, { recursive: true });
+    const mock = start("mock-opencode.mjs", {
+      PORT: MOCK_PORT,
+      MOCK_PASSWORD: "secret",
+      MOCK_DELAY: "20",
+      MOCK_NO_ASSISTANT: "1",
+    });
+    kill.push(mock);
+    await sleep(600);
+    const bridge = startBridge(
+      {
+        OPENCODE_SERVICE_URL: MOCK_URL,
+        OPENCODE_SERVICE_PASSWORD: "secret",
+        EMPTY_TURN_GRACE_MS: "1500",
+      },
+      home
+    );
+    kill.push(bridge.proc);
+    await waitForStatus((s) => s && s.connected);
+
+    const session = await newSession();
+    await prompt(session.sessionID, "hello");
+    const started = Date.now();
+    const events = await collectEvents(session.sessionID, 40000);
+    const done = events.find((e) => e.type === "done");
+    ok("silent turn still completes", !!done, JSON.stringify(events.map((e) => e.type)));
+    ok("silent turn does not hang for the full timeout", Date.now() - started < 30000, `${Date.now() - started}ms`);
+  });
+
+  /* 10e. bridge-side prompt limits ------------------------------------------ */
+  await scenario("limits: oversized prompts, attachment count, and per-session rate", async (kill) => {    const home = path.join(TMP, "limits");
     fs.mkdirSync(home, { recursive: true });
     const mock = start("mock-opencode.mjs", { PORT: MOCK_PORT, MOCK_PASSWORD: "secret", MOCK_DELAY: "20" });
     kill.push(mock);
