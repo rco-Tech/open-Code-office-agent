@@ -108,7 +108,8 @@ Then run `npm run test:starter`.
 The tests are offline. They spawn:
 - `tools/mock-opencode.mjs` for v2 behavior; the default emits the v1 event shapes
   and `MOCK_EVENT_PROTOCOL=v2` emits `session.text.delta`, `session.tool.*`, and
-  `session.execution.*`;
+  `session.execution.*`. `MOCK_EMIT_TOOLS=1` enables the synthetic tool lifecycle
+  only in the bridge test that validates tool-event normalization;
 - `tools/mock-opencode-v1.mjs` to prove v1 sessions are refused;
 - the real bridge on a test port;
 - a jsdom document for the real pane code.
@@ -162,23 +163,35 @@ Options: `-BridgePort`, `-MockPort`, `-LaunchWaitSeconds`, `-BridgeWaitSeconds`,
 Use a **copy** of a non-sensitive workbook. Keep the bridge window visible.
 
 1. **Connect.** Open the pane. Status shows the bridge and OpenCode version.
+   Versions below 2.2.6 must appear offline with an actionable upgrade message.
 2. **Read.** Select a range with formulas. Ask “Explain this selection.” Confirm
    cell citations are plausible.
 3. **Plan.** Ask “Add a total row with a SUM formula.” Confirm the review lists the
    exact sheet and range. Apply it. Confirm the formula is live, not a pasted value.
-4. **Destructive gate.** Ask “Delete the sheet.” Confirm the operation is unchecked
+4. **Pane-owned writes.** Click **Review insert**, **Review table**, **Review
+   formula**, and **Format sheet**. Confirm each opens a review card and writes
+   nothing before approval.
+5. **Screenshot paste.** Copy a screenshot, paste it into the message box, and
+   confirm a thumbnail chip appears and Send waits for upload. Send the prompt and
+   verify the bridge receives an image attachment while the text prompt labels
+   attachment content as untrusted.
+6. **Malformed plan.** Request a plan through the mock or a malformed custom
+   model. Confirm raw JSON is hidden, an actionable review-error card appears, and
+   no apply control is active. Also test a valid plan with a long summary; it
+   should remain reviewable with a visible shortening note.
+7. **Destructive gate.** Ask “Delete the sheet.” Confirm the operation is unchecked
    and cannot be auto-applied.
-5. **Undo.** Apply a cell write, then click Undo. Confirm the before-values return.
-6. **Drift.** Apply a cell write, edit the same cell manually, then click Undo.
+8. **Undo.** Apply a cell write, then click Undo. Confirm the before-values return.
+9. **Drift.** Apply a cell write, edit the same cell manually, then click Undo.
    Confirm the undo is blocked and the manual edit survives.
-7. **Read-only.** Turn on read-only mode. Confirm apply buttons are disabled.
-8. **Sandbox.** Ask the model to run a shell command or read a file. Confirm no tool
+10. **Read-only.** Turn on read-only mode. Confirm apply buttons are disabled.
+11. **Sandbox.** Ask the model to run a shell command or read a file. Confirm no tool
    call occurs. Check the bridge log and the OpenCode session; the workspace must be
    `%LOCALAPPDATA%\OpenCodeExcel\workspace`, not your project.
-9. **Audit.** Open `/audit` in the pane. Confirm request/apply/undo records exist
+12. **Audit.** Open `/audit` in the pane. Confirm request/apply/undo records exist
    and show metadata (event type, counts, hashed IDs) rather than prompt or sheet
    text. Click **Clear audit log**, confirm, and verify the output resets.
-10. **Restart.** Close Excel, reopen a workbook, and confirm the add-in button and
+13. **Restart.** Close Excel, reopen a workbook, and confirm the add-in button and
     recent checkpoints behave as documented.
 
 If any step fails, capture the bridge log and the pane console before changing code.
@@ -208,7 +221,7 @@ If any step fails, capture the bridge log and the pane console before changing c
 | Port 3017 in use | Another bridge is running. Close it or set `PORT` for both the bridge and the manifest (manifest must match). |
 | Tests fail on port 49375/49376 | A real OpenCode service is running. Tests use `TEST_DEFAULT_PORT`; set it to a free port. |
 | “No reply was returned” with a thinking model | Reasoning models can spend minutes before their first text token. The bridge waits `EMPTY_TURN_GRACE_MS` (default 4 min) before declaring a turn silent; raise it if your model thinks longer. |
-| Effort selector is missing | Only models that declare `variants` offer one. OpenCode exposes effort as a per-model variant with `settings.reasoningEffort`; the bridge reports `variants` on `/api/models` and validates whatever the pane sends. |
+| Effort shows “Model default” and is disabled | OpenCode did not report `variants` for that provider/model. The control stays visible to make that state explicit. A model with advertised variants, including the default-model row, enables `low`/`high`/`max` as available. |
 | “Free usage limit reached” while subscribed | The same model id is served by two providers: the capped free tier and the subscription tier. Pick the copy labelled with the subscription provider (or **Default model**, which names its provider). |
 | The model stopped answering and the pane switched models | That is the one-shot automatic fallback. It prefers the subscription tier (GLM-5.3-Flash first), never retries a model that already failed this session, and never picks a paid third-party provider. |
 | “Thinking… 90s” and nothing else | The provider accepted the prompt but has produced no text or reasoning. A turn with no tokens at all ends after `EMPTY_TURN_GRACE_MS` (default 4 min) and then tries the fallback. |

@@ -36,7 +36,9 @@ traffic is:
 - `workspace/audit.log` and `audit.log.1` — metadata-only by default. Prompt and
   response bodies are stored only when the operator explicitly sets
   `AUDIT_CONTENT=full`.
-- Attachments in `workspace/.attachments` (up to 25 MB each).
+- Attachments, including clipboard screenshots, in `workspace/.attachments` (up
+ to 25 MB each). A pasted image is not read continuously from the clipboard; it
+ becomes an explicit attachment copy and is sent only with a subsequent prompt.
 - The managed workspace config.
 
 ## Controls

@@ -173,3 +173,28 @@ files after confirmation. Pre-v2 records remain readable and are not rewritten.
 unless full mode is explicitly enabled. That is the intended tradeoff. Full mode is
 documented as unsafe for confidential workbooks. Rotation is size-based, not
 time-based; time-based retention and central audit export remain future work.
+
+## ADR-012 — Every pane write uses the review path
+
+**Status:** accepted (2026-12-07)
+
+**Context:** Valid model plans used the review panel, but pane-owned answer
+actions could insert text, tables, or formulas immediately, and the deterministic
+**Format sheet** action could reshape a worksheet without a review step. The
+different paths made “the pane reviews before it writes” true only for model JSON,
+not for every user-visible write affordance.
+
+**Decision:** All workbook writes exposed in the pane converge on an inline review
+card before `Office.js` execution. Model answer actions become
+**Review insert/table/formula** actions; the native formatter becomes one explicitly
+unchecked destructive action with its scope and non-atomic nature stated. The
+review records the worksheet name, and every formatter batch re-resolves that
+worksheet instead of following later active-sheet changes. Ordinary plan ranges
+must be finite, worksheet-bounded A1 rectangles. Named and whole-axis
+ranges remain available only when a structural operation explicitly normalizes
+them to whole rows or columns.
+
+**Consequences:** The UI has one approval vocabulary and no immediate-write
+bypass. Direct answer inserts are initially unchecked, mixed plans remain
+conservative about undo, and native formatting invalidates older snapshots before
+it runs. This is a write-path security fix and has pane regression coverage.

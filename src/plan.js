@@ -85,28 +85,29 @@
 
   /** Exact cell count for finite A1 ranges; unknown/named/whole ranges are unbounded. */
   function rangeCellCount(address) {
+    var bounds = exactA1Range(address);
+    return bounds ? bounds.cells : Infinity;
+  }
+
+  /** Resolve only finite, worksheet-bounded A1 rectangles. */
+  function exactA1Range(address) {
     var ref = addressParts(address).ref.replace(/\$/g, "");
     var m = ref.match(/^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/i);
-    if (m) {
-      var rows = Math.abs(Number(m[4] || m[2]) - Number(m[2])) + 1;
-      var cols = Math.abs(columnIndex(m[3] || m[1]) - columnIndex(m[1])) + 1;
-      return rows * cols;
-    }
-    m = ref.match(/^(\d+):(\d+)$/);
-    if (m) return Infinity; // whole rows: exact width depends on the used range
-    m = ref.match(/^([A-Z]+):([A-Z]+)$/i);
-    if (m) return Infinity; // whole columns: exact height depends on the used range
-    return Infinity;
+    if (!m) return null;
+    var startRow = Number(m[2]);
+    var endRow = Number(m[4] || m[2]);
+    var startCol = columnIndex(m[1]);
+    var endCol = columnIndex(m[3] || m[1]);
+    if (startRow < 1 || endRow < 1 || startRow > 1048576 || endRow > 1048576 ||
+        startCol < 0 || endCol < 0 || startCol > 16383 || endCol > 16383) return null;
+    var rows = Math.abs(endRow - startRow) + 1;
+    var columns = Math.abs(endCol - startCol) + 1;
+    return { rows: rows, columns: columns, cells: rows * columns };
   }
 
   function rangeDimensions(address) {
-    var ref = addressParts(address).ref.replace(/\$/g, "");
-    var m = ref.match(/^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/i);
-    if (!m) return { rows: 1, columns: 1 };
-    return {
-      rows: Math.abs(Number(m[4] || m[2]) - Number(m[2])) + 1,
-      columns: Math.abs(columnIndex(m[3] || m[1]) - columnIndex(m[1])) + 1,
-    };
+    var bounds = exactA1Range(address);
+    return bounds ? { rows: bounds.rows, columns: bounds.columns } : { rows: 1, columns: 1 };
   }
 
   /** Row span of a cell range or whole-row range, using 1-based row numbers. */
@@ -619,6 +620,9 @@
       "unmergeRange", "addTable", "sortRange", "addChart", "conditionalFormat", "comments"].indexOf(o.op) >= 0;
     if (o.ok && needsRange && (!o.sheet || !o.range)) {
       o.ok = false; o.error = o.op + " requires an exact sheet and range.";
+    } else if (o.ok && needsRange && !/^(insertRows|deleteRows|insertColumns|deleteColumns)$/.test(o.op) &&
+        !exactA1Range(o.address || o.range)) {
+      o.ok = false; o.error = o.op + " requires a finite A1 range within worksheet bounds.";
     } else if (o.op === "setValues" && o.values == null) {
       o.ok = false; o.error = "setValues requires values.";
     } else if (o.op === "setFormulas" && o.formula == null && o.formulas == null && o.formulaR1C1 == null) {
@@ -651,6 +655,7 @@
   var PLAN_SCHEMA_VERSION = 1;
   var MAX_PLAN_OPERATIONS = 100;
   var MAX_PLAN_TEXT = 500;
+  var MAX_PLAN_PROSE_INPUT = 12000;
 
   // Fields every operation may carry, in addition to its own list below.
   var PLAN_BASE_FIELDS = ["op", "description", "sheet"];
@@ -864,7 +869,7 @@
   function planHasExactRange(op) {
     var raw = op.range || op.address || op.source || "";
     var parts = addressParts(raw);
-    return !!parts.ref && !!(op.sheet || parts.sheet);
+    return !!(op.sheet || parts.sheet) && !!exactA1Range(raw);
   }
 
   function validatePlanOperation(op, path, errors) {
@@ -889,8 +894,8 @@
         errors.push(planError("E_TYPE", path + "." + key, path + "." + key + " must be a string."));
       }
     });
-    if (op.description != null && op.description.length > MAX_PLAN_TEXT) {
-      errors.push(planError("E_LIMIT", path + ".description", path + ".description exceeds " + MAX_PLAN_TEXT + " characters."));
+    if (op.description != null && op.description.length > MAX_PLAN_PROSE_INPUT) {
+      errors.push(planError("E_LIMIT", path + ".description", path + ".description exceeds " + MAX_PLAN_PROSE_INPUT + " characters."));
     }
     if (op.at != null && !Number.isInteger(op.at) &&
         !(typeof op.at === "string" && /^[A-Z]+$/i.test(op.at))) {
@@ -933,7 +938,7 @@
 
     if (PLAN_RANGE_OPS.indexOf(name) >= 0 && !planHasExactRange(op)) {
       errors.push(planError("E_RANGE_REQUIRED", path,
-        name + " requires an exact sheet and range (for example sheet 'Sheet1' and range 'A1:B2')."));
+        name + " requires an exact finite A1 sheet and range (for example sheet 'Sheet1' and range 'A1:B2')."));
     }
     if (["addSheet", "deleteSheet", "addTable", "deleteTable", "deleteChart"].indexOf(name) >= 0 && !isNonEmptyString(op.name)) {
       errors.push(planError("E_REQUIRED_FIELD", path + ".name", name + " requires a non-empty name."));
@@ -1000,14 +1005,14 @@
     if (raw.summary != null && typeof raw.summary !== "string") {
       errors.push(planError("E_TYPE", "$.summary", "$.summary must be a string."));
     }
-    if (typeof raw.summary === "string" && raw.summary.length > MAX_PLAN_TEXT) {
-      errors.push(planError("E_LIMIT", "$.summary", "$.summary exceeds " + MAX_PLAN_TEXT + " characters."));
+    if (typeof raw.summary === "string" && raw.summary.length > MAX_PLAN_PROSE_INPUT) {
+      errors.push(planError("E_LIMIT", "$.summary", "$.summary exceeds " + MAX_PLAN_PROSE_INPUT + " characters."));
     }
     if (raw.assumptions != null) {
       if (!Array.isArray(raw.assumptions) || raw.assumptions.some(function (item) { return typeof item !== "string"; })) {
         errors.push(planError("E_TYPE", "$.assumptions", "$.assumptions must be an array of strings."));
-      } else if (raw.assumptions.length > 10 || raw.assumptions.some(function (item) { return item.length > MAX_PLAN_TEXT; })) {
-        errors.push(planError("E_LIMIT", "$.assumptions", "$.assumptions is limited to 10 items of " + MAX_PLAN_TEXT + " characters."));
+      } else if (raw.assumptions.length > 10 || raw.assumptions.some(function (item) { return item.length > MAX_PLAN_PROSE_INPUT; })) {
+        errors.push(planError("E_LIMIT", "$.assumptions", "$.assumptions is limited to 10 items of " + MAX_PLAN_PROSE_INPUT + " characters."));
       }
     }
     if (!Array.isArray(raw.operations)) {
@@ -1074,6 +1079,45 @@
     return head.message + more;
   }
 
+  function boundedPlanText(value) {
+    var text = String(value == null ? "" : value).trim();
+    if (text.length <= MAX_PLAN_TEXT) return { text: text, truncated: false };
+    return {
+      text: text.slice(0, MAX_PLAN_TEXT - 1).trimEnd() + "…",
+      truncated: true,
+    };
+  }
+
+  function normalizePlanProse(raw) {
+    var out = Object.assign({}, raw);
+    var warnings = [];
+    if (typeof raw.summary === "string") {
+      var summary = boundedPlanText(raw.summary);
+      out.summary = summary.text;
+      if (summary.truncated) warnings.push("Plan summary shortened to " + MAX_PLAN_TEXT + " characters for review.");
+    }
+    if (Array.isArray(raw.assumptions)) {
+      var shortenedAssumptions = 0;
+      out.assumptions = raw.assumptions.map(function (item) {
+        var bounded = boundedPlanText(item);
+        if (bounded.truncated) shortenedAssumptions++;
+        return bounded.text;
+      });
+      if (shortenedAssumptions) warnings.push(shortenedAssumptions + " assumption(s) shortened for review.");
+    }
+    var shortenedDescriptions = 0;
+    out.operations = raw.operations.map(function (op) {
+      if (!isPlainObject(op) || typeof op.description !== "string") return op;
+      var copy = Object.assign({}, op);
+      var bounded = boundedPlanText(op.description);
+      copy.description = bounded.text;
+      if (bounded.truncated) shortenedDescriptions++;
+      return copy;
+    });
+    if (shortenedDescriptions) warnings.push(shortenedDescriptions + " operation description(s) shortened for review.");
+    return { raw: out, warnings: warnings };
+  }
+
   /**
    * Parse and validate a JSON plan from an assistant answer.
    * Returns {ok:true, operations, summary, destructive, cellsAffected, ...} or
@@ -1090,7 +1134,9 @@
       return { ok: false, error: "Invalid plan: " + firstPlanError(check.errors), errors: check.errors };
     }
 
-    var ops = raw.operations.map(normalizeOp);
+    var normalizedProse = normalizePlanProse(raw);
+    var reviewedRaw = normalizedProse.raw;
+    var ops = reviewedRaw.operations.map(normalizeOp);
     var errors = [];
     ops.forEach(function (op, index) {
       if (!op.ok) {
@@ -1107,10 +1153,11 @@
     }
     return {
       ok: true,
-      raw: raw,
+      raw: reviewedRaw,
       operations: ops,
-      summary: String(raw.summary || "").trim() || "Workbook changes",
-      assumptions: Array.isArray(raw.assumptions) ? raw.assumptions : [],
+      summary: String(reviewedRaw.summary || "").trim() || "Workbook changes",
+      assumptions: Array.isArray(reviewedRaw.assumptions) ? reviewedRaw.assumptions : [],
+      warnings: normalizedProse.warnings,
       destructive: ops.some(function (o) { return o.destructive; }),
       cellsAffected: uniqueFlat(ops.map(function (o) { return o.cells; })),
       cellCount: ops.reduce(function (sum, o) {
@@ -1726,8 +1773,12 @@
     defaultDescription: defaultDescription,
     PLAN_SCHEMA_VERSION: PLAN_SCHEMA_VERSION,
     MAX_PLAN_OPERATIONS: MAX_PLAN_OPERATIONS,
+    MAX_PLAN_TEXT: MAX_PLAN_TEXT,
+    MAX_PLAN_PROSE_INPUT: MAX_PLAN_PROSE_INPUT,
     validatePlanDocument: validatePlanDocument,
+    normalizePlanProse: normalizePlanProse,
     rangeCellCount: rangeCellCount,
+    exactA1Range: exactA1Range,
     isUndoSafe: isUndoSafe,
     canAutoApply: canAutoApply,
     MAX_PREVIEW_CELLS: MAX_PREVIEW_CELLS,

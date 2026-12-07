@@ -39,6 +39,8 @@ const CERT_PATHS = {
   cert: path.join(CERT_DIR, "localhost.crt"),
   key: path.join(CERT_DIR, "localhost.key"),
 };
+const MIN_OPENCODE_VERSION = "2.2.6";
+const MIN_OPENCODE_VERSION_PARTS = [2, 2, 6];
 
 /**
  * Read the HTTPS certificate files. Normal launches repair and trust the
@@ -81,10 +83,38 @@ const MAX_PROMPT_CHARS = positiveInt(process.env.MAX_PROMPT_CHARS, 200000);
 const PROMPT_RATE_LIMIT = positiveInt(process.env.PROMPT_RATE_LIMIT, 60);
 const PROMPT_RATE_WINDOW_MS = positiveInt(process.env.PROMPT_RATE_WINDOW_MS, 60000);
 const MAX_RATE_TRACKED_SESSIONS = 500;
+const SERVICE_HEALTH_INTERVAL_MS = positiveInt(process.env.SERVICE_HEALTH_INTERVAL_MS, 20000);
 
 function positiveInt(value, fallback) {
   const parsed = Number(value);
   return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function serviceVersionParts(value) {
+  const match = String(value || "").match(/(\d+)\.(\d+)\.(\d+)/);
+  return match ? match.slice(1, 4).map(Number) : null;
+}
+
+function supportedService(candidate) {
+  if (!candidate?.ok) return candidate;
+  const actual = serviceVersionParts(candidate.info?.version);
+  let supported = !!actual;
+  if (actual) {
+    for (let i = 0; i < MIN_OPENCODE_VERSION_PARTS.length; i++) {
+      if (actual[i] > MIN_OPENCODE_VERSION_PARTS[i]) break;
+      if (actual[i] < MIN_OPENCODE_VERSION_PARTS[i]) {
+        supported = false;
+        break;
+      }
+    }
+  }
+  if (supported) return candidate;
+  const detected = candidate.info?.version || "unknown";
+  return {
+    ...candidate,
+    ok: false,
+    hint: `OpenCode ${MIN_OPENCODE_VERSION}+ is required for the tool-less hard policy; detected ${detected}. Upgrade or select the supported OpenCode service.`,
+  };
 }
 
 /* ------------------------------------------------------------------ upstream */
@@ -556,6 +586,7 @@ async function handleApi(req, res, url) {
       connected: service.ok,
       url: service.url,
       version: service.info?.version || null,
+      requiredVersion: MIN_OPENCODE_VERSION,
       source: service.source,
       hint: service.ok ? null : service.hint,
       workspace,
@@ -621,7 +652,7 @@ async function handleApi(req, res, url) {
   }
 
   if (!service.ok) {
-    service = await discoverService();
+    service = supportedService(await discoverService());
     if (!service.ok) return sendJson(res, 503, { error: service.hint, connected: false });
   }
 
@@ -786,6 +817,9 @@ async function handleApi(req, res, url) {
     if (model && (!model.id || !model.providerID)) {
       return sendJson(res, 400, { error: "model must include id and providerID" });
     }
+    if (skill) {
+      return sendJson(res, 403, { error: "Skills are disabled by the managed tool-less policy" });
+    }
     if (model && model.variant != null) {
       if (typeof model.variant !== "string") {
         return sendJson(res, 400, { error: "model.variant must be a string" });
@@ -849,7 +883,6 @@ async function handleApi(req, res, url) {
 
     const v2Body = {
       text,
-      ...(skill ? { skills: [{ id: String(skill) }] } : {}),
       ...(promptFiles.length ? { files: promptFiles } : {}),
     };
     const v1Body = { parts: [{ type: "text", text }] };
@@ -1200,7 +1233,7 @@ async function main() {
   Audit     : ${audit.contentMode === "full" ? "FULL CONTENT (privacy opt-in)" : "metadata only"}, ${Math.round(audit.maxBytes / 1024 / 1024 * 10) / 10} MB cap
 `);
 
-    service = await discoverService();
+    service = supportedService(await discoverService());
     if (service.eventPath) {
       const index = EVENT_PATHS.indexOf(service.eventPath);
       if (index >= 0) eventPathIndex = index;
@@ -1217,19 +1250,23 @@ async function main() {
     setInterval(async () => {
       if (service.ok) {
         try {
-          const { status } = await oc("/api/info", { timeout: 5000 });
-          if (status !== 200) service = { ...service, ok: false, hint: "OpenCode service stopped responding." };
+          const { status, json } = await oc("/api/info", { timeout: 5000 });
+          if (status !== 200) {
+            service = { ...service, ok: false, hint: "OpenCode service stopped responding." };
+          } else {
+            service = supportedService({ ...service, ok: true, info: unwrap(json) });
+          }
         } catch {
           service = { ...service, ok: false, hint: "OpenCode service stopped responding." };
         }
       } else {
-        service = await discoverService();
+        service = supportedService(await discoverService());
         if (service.eventPath) {
           const index = EVENT_PATHS.indexOf(service.eventPath);
           if (index >= 0) eventPathIndex = index;
         }
       }
-    }, 20000);
+    }, SERVICE_HEALTH_INTERVAL_MS);
   });
 }
 

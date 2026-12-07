@@ -59,7 +59,8 @@
 1. **Pane load.** The bridge serves `taskpane.html` with a per-launch
    `__OPENCODE_EXCEL_BRIDGE_TOKEN__` replaced by a random token.
 2. **Status.** The pane calls `/api/status` (the only unauthenticated API) to learn
-   whether OpenCode is connected.
+   whether OpenCode is connected. The bridge reports the service as connected only
+   when its semver is at least OpenCode 2.2.6.
 3. **Session create.** The pane `POST /api/session`. The bridge:
    - writes/refreshes the managed `opencode.jsonc`;
    - calls OpenCode `POST /api/session` with
@@ -75,9 +76,10 @@
 5. **Prompt.** The pane `POST /api/prompt`. The bridge:
    - re-checks the session location;
    - validates `model.variant` (reasoning effort) against the cached model catalog;
+   - rejects any skill attachment, because the managed policy hard-denies skills;
    - optionally switches model (`POST /api/session/{id}/model`, including `variant`);
    - optionally switches agent (`POST /api/session/{id}/agent`);
-   - sends `POST /api/session/{id}/prompt` with text, files, and skill attachments.
+   - sends `POST /api/session/{id}/prompt` with text and files.
 6. **Stream.** The bridge opens `/api/event`, filters events for the session, and
    normalizes them (`bridge/events.mjs`) so both v1 `message.part.updated` and v2
    `session.text.delta` / `session.tool.*` / `session.execution.*` become the same
@@ -86,8 +88,12 @@
    a dropped or silent stream still produces a final answer.
 7. **Plan review.** If the reply contains exactly one JSON plan, `plan.js` checks it
    against a closed schema (unknown fields, operations, and types are rejected with
-   stable error codes), resolves exact sheets/ranges, estimates affected cells, and
-   renders a review panel. Multiple candidate plans are refused rather than guessed.
+   stable error codes), resolves exact finite A1 sheets/ranges, estimates affected
+   cells, and renders a review panel. Multiple candidate plans are refused rather
+   than guessed. Verbose display prose is shortened to bounded review copy with a
+   visible note, while executable fields remain strict. Answer insertion actions
+   and the native formatter create the same
+   pane-owned review card, so there is no alternate immediate-write UI path.
 8. **Apply.** The user selects operations and clicks apply. The pane snapshots
    supported cell values/formulas and applies each operation through Office.js.
    Supported writes are read back and compared; drift checks block stale applies.
@@ -165,7 +171,9 @@ operations are unchecked by default and never auto-applied.
 - **Recent changes:** the last eight applies/restores/formats are included as
   read-only context.
 - **Attachments:** up to 20 files, 25 MB each, stored in the workspace and passed to
-  OpenCode as file attachments; text is also included as a fallback.
+  OpenCode as file attachments; clipboard screenshots use the same reviewed upload
+  path and produce thumbnail chips. Text is also included as a fallback for text
+  files.
 
 ## Persistence
 

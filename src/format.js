@@ -232,14 +232,14 @@
   }
 
   /**
-   * Format the active worksheet: clean headers, create/restyle a table, add a
+   * Format a worksheet: clean headers, create/restyle a table, add a
    * three-row summary strip, set number formats, freeze panes, print setup and
    * conditional formatting. Safe to run repeatedly: an existing tblSales (or the
    * only table on the sheet) is restyled instead of duplicated.
    *
    * @param {object} Excel  The global Excel namespace from Office.js.
    * @param {object} lib    The OpenCodeExcel helpers (colName, detectColumns, ...).
-   * @param {object} [options] Optional { onWarning(message) }.
+   * @param {object} [options] Optional { sheetName, conventions, onWarning }.
    * @returns {Promise<object>} A small summary of what was formatted.
    */
   async function formatSheet(Excel, lib, options) {
@@ -251,9 +251,19 @@
       warnings.push(message);
       if (options.onWarning) options.onWarning(message);
     }
+    function targetSheet(ctx) {
+      var worksheets = ctx.workbook.worksheets;
+      if (options.sheetName) {
+        if (typeof worksheets.getItem !== "function") {
+          throw new Error("This Excel host cannot target the reviewed worksheet by name.");
+        }
+        return worksheets.getItem(options.sheetName);
+      }
+      return worksheets.getActiveWorksheet();
+    }
 
     var info = await Excel.run(async function (ctx) {
-      var sheet = ctx.workbook.worksheets.getActiveWorksheet();
+      var sheet = targetSheet(ctx);
       sheet.load("name");
       var used = sheet.getUsedRange();
       used.load(["rowCount", "columnCount", "rowIndex", "columnIndex"]);
@@ -531,7 +541,7 @@
     /* freeze the summary + header, hide gridlines, colour the tab */
     try {
       await Excel.run(async function (ctx) {
-        var sheet = ctx.workbook.worksheets.getActiveWorksheet();
+        var sheet = targetSheet(ctx);
         sheet.freezePanes.freezeRows(info.headerRow);
         sheet.showGridlines = false;
         sheet.tabColor = COLORS.navy;
@@ -546,7 +556,7 @@
       var printTop = info.summaryTop || info.headerRow;
       try {
         await Excel.run(async function (ctx) {
-          var sheet = ctx.workbook.worksheets.getActiveWorksheet();
+          var sheet = targetSheet(ctx);
           var layout = sheet.pageLayout;
           layout.orientation = "Landscape";
           layout.setPrintArea(firstColLetter + printTop + ":" + lastColLetter + info.lastRow);
@@ -569,7 +579,7 @@
 
       try {
         await Excel.run(async function (ctx) {
-          var sheet = ctx.workbook.worksheets.getActiveWorksheet();
+          var sheet = targetSheet(ctx);
           sheet.pageLayout.zoom = { horizontalFitToPages: 1, verticalFitToPages: null };
           await ctx.sync();
         });
@@ -584,7 +594,7 @@
     if (info.created && info.summaryTop > 0) {
       try {
         await Excel.run(async function (ctx) {
-          var sheet = ctx.workbook.worksheets.getActiveWorksheet();
+          var sheet = targetSheet(ctx);
           var title = sheet.getRange(firstColLetter + info.summaryTop + ":" + lastColLetter + info.summaryTop);
           title.merge();
           await ctx.sync();
@@ -597,7 +607,7 @@
     /* conditional formatting: only add it when the body has none */
     try {
       await Excel.run(async function (ctx) {
-        var sheet = ctx.workbook.worksheets.getActiveWorksheet();
+        var sheet = targetSheet(ctx);
         var body = sheet.getRange(firstColLetter + (info.headerRow + 1) + ":" + lastColLetter + info.lastRow);
         var count = body.conditionalFormats.getCount();
         await ctx.sync();

@@ -8,6 +8,14 @@ semantic versioning once it reaches 1.0.
 
 ### Added
 
+- Clipboard screenshots and images can be pasted directly into the composer. They
+  appear as explicit thumbnail attachment chips, block Send until upload finishes,
+  and are passed to the selected provider only with the next prompt.
+- A Copilot-style task-pane interaction model: explicit context chips, visible
+  agent progress, semantic chat tabs, inline change-review cards, and persistent
+  apply/undo receipts.
+- Actionable plan-error cards. Malformed or unbounded model plans no longer render
+  raw JSON or expose insert/apply actions.
 - Reasoning effort control. The composer shows an effort selector for any model
   that declares variants (`low`, `high`, `max`, …). The choice is stored per model
   and sent as `model.variant`; the bridge validates it against the OpenCode model
@@ -25,6 +33,30 @@ semantic versioning once it reaches 1.0.
 
 ### Fixed
 
+- Verbose display prose no longer invalidates an otherwise valid plan. Summaries,
+  assumptions, and operation descriptions are bounded for review with an
+  explicit note; executable schemas, ranges, values, and operations stay strict.
+- The reasoning-effort control remains visible beside the model selector. It now
+  resolves the default model's variants (the model dropdown's displayed default has
+  an empty value), persists that choice per provider/model, and shows an explicit
+  disabled **Model default** state when OpenCode reports no supported variants.
+- The bridge now enforces the documented OpenCode 2.2.6+ minimum during discovery
+  and every health refresh. Older or unversioned services, including a downgrade
+  on the same endpoint, remain offline instead of relying on the user to avoid a
+  policy-incompatible build.
+- Plan range validation now rejects named ranges, whole-row/whole-column
+  references, and out-of-bounds coordinates for ordinary cell operations while
+  retaining explicit structural row/column edits.
+- **Review insert**, **Review table**, **Review formula**, and **Format sheet** all
+  open the same review card and cannot write before approval. This closes the
+  immediate-write bypass used by pane-owned answer actions and the native formatter.
+  Format sheet remains bound to the reviewed worksheet and now explains its
+  non-atomic failure mode before and after apply.
+- Plan-intent turns retain that intent through malformed responses and model
+  read/continue rounds, so invalid JSON shapes cannot fall through into normal
+  insert/table/formula actions.
+- Skill attachments are rejected by the bridge and the skill selector is visibly
+  disabled, matching the hard `skill.use: *` deny policy.
 - A turn with no text yet now reports elapsed thinking time in both the transcript
   and the activity line. A provider that accepts a prompt and then emits nothing
   used to look identical to a busy model until the silence timer expired.

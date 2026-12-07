@@ -61,6 +61,8 @@ function parseRef(ref) {
 
 function createFakeExcel(options = {}) {
   const ops = [];
+  const sheetLookups = [];
+  let activeSheetLookups = 0;
   let cfCount = 0;
   const dataBarFormats = [];
   const grid = (options.grid || []).map((row) => row.slice());
@@ -311,7 +313,15 @@ function createFakeExcel(options = {}) {
   const ctx = {
     workbook: {
       worksheets: {
-        getActiveWorksheet: () => sheet,
+        getActiveWorksheet: () => {
+          activeSheetLookups++;
+          return sheet;
+        },
+        getItem: (name) => {
+          sheetLookups.push(name);
+          if (name !== sheet.name) throw new Error("worksheet not found: " + name);
+          return sheet;
+        },
         load() {},
       },
     },
@@ -340,7 +350,10 @@ function createFakeExcel(options = {}) {
     return table;
   }
 
-  return { Excel, ops, grid, sheet, tableItems, addTable, dataBarFormats };
+  return {
+    Excel, ops, grid, sheet, tableItems, addTable, dataBarFormats, sheetLookups,
+    activeSheetLookups: () => activeSheetLookups,
+  };
 }
 
 /* --------------------------------------------------------------- load code -- */
@@ -441,7 +454,8 @@ async function main() {
   const beforeTables = fake.ops.filter((op) => op.kind === "table.add").length;
   const beforeInserts = fake.ops.filter((op) => op.kind === "insert").length;
   const beforeCfs = fake.ops.filter((op) => op.kind === "cf.add").length;
-  const second = await formatter.formatSheet(fake.Excel, lib, {});
+  const activeLookupsBeforeTarget = fake.activeSheetLookups();
+  const second = await formatter.formatSheet(fake.Excel, lib, { sheetName: "SaleData" });
 
   check("reuses tblSales", second.tableName, "tblSales");
   check("keeps 12 data rows", second.dataRows, 12);
@@ -451,6 +465,8 @@ async function main() {
   check("does not merge the title again", fake.ops.filter((op) => op.kind === "merge").length, 1);
   check("still rewrites the revenue formula", fake.grid[1][7], "=SUM(tblSales[Sale Amount])");
   check("still reports no warnings", second.warnings, []);
+  ok("targeted format resolves every run by reviewed sheet name", fake.sheetLookups.length >= 5 && fake.sheetLookups.every((name) => name === "SaleData"), fake.sheetLookups.join(", "));
+  check("targeted format does not follow the active sheet", fake.activeSheetLookups(), activeLookupsBeforeTarget);
 
   console.log("\n-- existing table starting at row 1 --");
   const fake2 = createFakeExcel({

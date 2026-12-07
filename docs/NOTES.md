@@ -55,20 +55,20 @@
 - `npm run test:sandbox`: 9/9.
 - `npm run test:audit`: 55/55.
 - `npm run test:events`: 42/42.
-- `npm run test:plan-schema`: 84/84.
-- `npm run test:bridge`: 108/108.
+- `npm run test:plan-schema`: 97/97.
+- `npm run test:bridge`: 133/133.
 - `npm run test:starter`: 7/7.
 - `npm run test:pane`: all pane tests passed.
-- Full `npm test`: passed. Key counts: `test-bridge` 108/108, `test-audit` 55/55,
-  `test-events` 42/42, `test-plan-schema` 84/84, `test-sandbox` 9/9,
+- Full `npm test`: passed. Key counts: `test-bridge` 133/133, `test-audit` 55/55,
+  `test-events` 42/42, `test-plan-schema` 97/97, `test-sandbox` 9/9,
   `test-starter` 7/7, `test-pane` all passed, `test-regress` 16/16, `test-ux`
-  16/16, plus the unit and formatter suites.
+  23/23, plus the unit and formatter suites.
 - `npm run verify`: passed (tests + manifest validation).
 - `npm run smoke:excel`: 15/15 on Windows 11 with Excel 16.0.20625 (x64). Covers
   registration and launch only.
 - `office-addin-dev-certs` 3.0.1: `npm audit` reports 0 vulnerabilities and the
   `applicationinsights` telemetry client is gone from the runtime tree.
-- Current branch: `chore/dev-certs-3`, on top of `main` at `512cd1e`.
+- Current branch: `main`.
 - The add-in registers and launches with a real Excel 16 host; task-pane
   interaction is still verified manually (`docs/DEVELOPMENT.md`).
 
@@ -139,6 +139,7 @@ The repo has an `upstream` remote to the original project for reference. Add you
 - Real-Excel automation covers host registration and launch only; pane interaction
   is still manual.
 - The pane is a 139 KB single file; refactor before adding many features.
+- The pane is now a 160 KB single file; refactor before adding many features.
 - No code signing or update channel.
 - The bridge token is not a local-process secret; same-user processes can read the
   pane HTML and the workspace.

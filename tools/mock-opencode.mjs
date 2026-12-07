@@ -17,11 +17,13 @@ const DELAY = Number(process.env.MOCK_DELAY || 40);
 // "v2" emits session.text.delta / session.tool.* / session.execution.*;
 // "v1" (default) emits message.part.updated so the legacy path stays covered.
 const EVENT_PROTOCOL = process.env.MOCK_EVENT_PROTOCOL === "v2" ? "v2" : "v1";
+const EMIT_TOOL_EVENTS = process.env.MOCK_EMIT_TOOLS === "1";
 // Simulates a thinking model: the assistant message carries reasoning for this
 // long before any text part appears.
 const REASONING_MS = Number(process.env.MOCK_REASONING_MS || 0);
 // Simulates a turn where the assistant never produces a message at all.
 const NO_ASSISTANT = process.env.MOCK_NO_ASSISTANT === "1";
+let serviceVersion = process.env.MOCK_VERSION || "2.2.6-mock";
 
 const ANSWER = [
   "Here is a formula that flags duplicates in column B:\n\n",
@@ -36,6 +38,9 @@ const PLAN_MARKER = "PLAN_REQUEST";
 const SAFE_PLAN_MARKER = "SAFE_PLAN_REQUEST";
 const BORDER_PLAN_MARKER = "BORDER_PLAN_REQUEST";
 const DESTRUCTIVE_PLAN_MARKER = "DESTRUCTIVE_PLAN_REQUEST";
+const INVALID_PLAN_MARKER = "INVALID_PLAN_REQUEST";
+const SHAPELESS_PLAN_MARKER = "SHAPELESS_PLAN_REQUEST";
+const VERBOSE_PLAN_MARKER = "VERBOSE_PLAN_REQUEST";
 const FALLBACK_MARKER = "FALLBACK_REQUEST";
 const EMPTY_MARKER = "EMPTY_REQUEST";
 const USAGE_LIMIT_MARKER = "USAGE_LIMIT_REQUEST";
@@ -71,6 +76,27 @@ JSON.stringify({
   summary: "Delete a worksheet",
   operations: [
     { op: "deleteSheet", name: "Sheet1", description: "Delete Sheet1" }
+  ]
+}, null, 1) +
+"\n```\n";
+const INVALID_PLAN_ANSWER = "```json\n" +
+JSON.stringify({
+  summary: "Write to a named range",
+  operations: [
+    { op: "setValues", sheet: "Sheet1", range: "SalesTotal", values: [[42]], description: "Write through an unbounded name" }
+  ]
+}, null, 1) +
+"\n```\n";
+const SHAPELESS_PLAN_ANSWER = JSON.stringify({
+  summary: "Delete old data",
+  steps: [{ op: "deleteSheet", name: "Sheet1" }]
+});
+const VERBOSE_PLAN_ANSWER = "```json\n" +
+JSON.stringify({
+  summary: "Apply the requested workbook color treatment and create a concise, reviewable result. ".repeat(8),
+  assumptions: ["Use the current workbook conventions and preserve the surrounding layout. ".repeat(8)],
+  operations: [
+    { op: "formatRange", sheet: "Sheet1", range: "A1:B1", format: { bold: true, fill: "#1F3864" }, description: "Apply the selected header formatting. ".repeat(16) }
   ]
 }, null, 1) +
 "\n```\n";
@@ -175,7 +201,13 @@ const server = http.createServer(async (req, res) => {
     return res.end(JSON.stringify({ error: "unauthorized" }));
   }
 
-  if (url.pathname === "/api/info") return send(res, 200, { version: "2.0.0-mock", pid: process.pid });
+  if (url.pathname === "/api/info") return send(res, 200, { version: serviceVersion, pid: process.pid });
+  if (url.pathname === "/api/test/version" && req.method === "POST") {
+    const body = JSON.parse((await readBody(req)) || "{}");
+    if (typeof body.version !== "string" || !body.version.trim()) return send(res, 400, { error: "version required" });
+    serviceVersion = body.version.trim();
+    return send(res, 200, { version: serviceVersion });
+  }
   if (url.pathname === "/api/agent") return send(res, 200, { data: [
     { name: "build", mode: "primary", description: "Primary agent for completing workbook requests." },
     { name: "writer", mode: "all", description: "Writes and reviews workbook changes." },
@@ -261,6 +293,34 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { data: { admitted: true } });
     }
 
+    if (body.text.includes(INVALID_PLAN_MARKER)) {
+      assistantText = INVALID_PLAN_ANSWER;
+      assistantCreated = Date.now();
+      assistantCompleted = Date.now();
+      assistantError = null;
+      phase = 0;
+      broadcast({ type: "session.idle", properties: { sessionID: SESSION, status: "idle" } });
+      return send(res, 200, { data: { admitted: true } });
+    }
+    if (body.text.includes(SHAPELESS_PLAN_MARKER)) {
+      assistantText = SHAPELESS_PLAN_ANSWER;
+      assistantCreated = Date.now();
+      assistantCompleted = Date.now();
+      assistantError = null;
+      phase = 0;
+      broadcast({ type: "session.idle", properties: { sessionID: SESSION, status: "idle" } });
+      return send(res, 200, { data: { admitted: true } });
+    }
+    if (body.text.includes(VERBOSE_PLAN_MARKER)) {
+      assistantText = VERBOSE_PLAN_ANSWER;
+      assistantCreated = Date.now();
+      assistantCompleted = Date.now();
+      assistantError = null;
+      phase = 0;
+      broadcast({ type: "session.idle", properties: { sessionID: SESSION, status: "idle" } });
+      return send(res, 200, { data: { admitted: true } });
+    }
+
     if (body.text.includes(SAFE_PLAN_MARKER) || body.text.includes(BORDER_PLAN_MARKER) ||
         body.text.includes(DESTRUCTIVE_PLAN_MARKER) || body.text.includes(PLAN_MARKER)) {
       assistantText = body.text.includes(SAFE_PLAN_MARKER)
@@ -317,7 +377,7 @@ const server = http.createServer(async (req, res) => {
         await new Promise((r) => setTimeout(r, REASONING_MS));
       }
       emitExecution("started");
-      emitTool("read", "started");
+      if (EMIT_TOOL_EVENTS) emitTool("read", "started");
       for (const chunk of ANSWER) {
         for (const piece of chunk.match(/[\s\S]{1,18}/g)) {
           await new Promise((r) => setTimeout(r, DELAY));
@@ -325,7 +385,7 @@ const server = http.createServer(async (req, res) => {
           emitTextDelta(piece, assistantText);
         }
       }
-      emitTool("read", "completed");
+      if (EMIT_TOOL_EVENTS) emitTool("read", "completed");
       emitTextEnded(assistantText);
       emitExecution("completed");
       await new Promise((r) => setTimeout(r, 300));

@@ -66,6 +66,7 @@ function startBridge(env, home) {
       OPENCODE_SERVICE_DEFAULT_PORTS: DEFAULT_PORT,
       BRIDGE_API_TOKEN: BRIDGE_TOKEN,
       BRIDGE_SKIP_CERT_INSTALL: "1",
+      SERVICE_HEALTH_INTERVAL_MS: "150",
       OPENCODE_OFFICE_WORKSPACE: path.join(home, "workspace"),
       AUDIT_CONTENT: "metadata",
       PORT: BRIDGE_PORT,
@@ -217,7 +218,7 @@ async function main() {
     const status = await waitForStatus((s) => s && s.connected);
     ok("connected", !!status.connected, JSON.stringify(status));
     ok("sourced from registration file", /registration/.test(status.source || ""), status.source);
-    ok("password from file was accepted (no 401)", status.version === "2.0.0-mock", JSON.stringify(status));
+    ok("password from file was accepted (no 401)", status.version === "2.2.6-mock", JSON.stringify(status));
   });
 
   /* 2. discovery from the service config file ----------------------------- */
@@ -311,20 +312,71 @@ async function main() {
     await sleep(600);
     const bridge = startBridge({ OPENCODE_SERVICE_URL: "http://127.0.0.1:4096", OPENCODE_SERVICE_PASSWORD: "v1pass" }, home);
     kill.push(bridge.proc);
-    const status = await waitForStatus((s) => s && s.connected);
-    ok("discovered v1 service via /global/health", !!status.connected && status.version === "1.1.0-mock", JSON.stringify(status));
+    const status = await waitForStatus((s) => s && s.connected === false && !!s.hint);
+    ok("v1 service is detected but rejected", !status.connected && status.version === "1.1.0-mock", JSON.stringify(status));
+    ok("version gate names the minimum", /2\.2\.6/.test(status.hint || ""), status.hint);
 
     const res = await fetch(`${BRIDGE}/api/session`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: "{}",
     });
-    ok("v1 session creation is refused", res.status === 502, `status ${res.status}`);
+    ok("v1 session creation is refused", res.status === 503, `status ${res.status}`);
     const body = await res.json();
-    ok("refusal explains the sandbox", /sandboxed session|unsandboxed/i.test(body.error || ""), body.error);
+    ok("refusal explains the version requirement", /2\.2\.6|tool-less hard policy/i.test(body.error || ""), body.error);
   });
 
   /* 7. sandbox escape is refused ------------------------------------------- */
+  await scenario("OpenCode old-v2: 2.2.5 is refused at the policy floor", async (kill) => {
+    const home = path.join(TMP, "old-v2");
+    fs.mkdirSync(home, { recursive: true });
+    const mock = start("mock-opencode.mjs", {
+      PORT: MOCK_PORT,
+      MOCK_PASSWORD: "secret",
+      MOCK_VERSION: "2.2.5",
+    });
+    kill.push(mock);
+    await sleep(600);
+    const bridge = startBridge({ OPENCODE_SERVICE_URL: MOCK_URL, OPENCODE_SERVICE_PASSWORD: "secret" }, home);
+    kill.push(bridge.proc);
+    const status = await waitForStatus((s) => s && s.connected === false && /2\.2\.6/.test(s.hint || ""));
+    ok("old v2 remains offline", status && !status.connected && status.version === "2.2.5", JSON.stringify(status));
+    const res = await fetch(`${BRIDGE}/api/session`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+    ok("old v2 cannot create a session", res.status === 503, `status ${res.status}`);
+  });
+
+  await scenario("OpenCode version health: a downgrade invalidates discovery", async (kill) => {
+    const home = path.join(TMP, "version-recheck");
+    fs.mkdirSync(home, { recursive: true });
+    const mock = start("mock-opencode.mjs", { PORT: MOCK_PORT, MOCK_PASSWORD: "secret" });
+    kill.push(mock);
+    await sleep(600);
+    const bridge = startBridge({ OPENCODE_SERVICE_URL: MOCK_URL, OPENCODE_SERVICE_PASSWORD: "secret" }, home);
+    kill.push(bridge.proc);
+    await waitForStatus((s) => s && s.connected);
+
+    const auth = "Basic " + Buffer.from("opencode:secret").toString("base64");
+    const changed = await fetch(`${MOCK_URL}/api/test/version`, {
+      method: "POST",
+      headers: { authorization: auth, "content-type": "application/json" },
+      body: JSON.stringify({ version: "2.2.5" }),
+    });
+    ok("mock service accepts the downgrade probe", changed.status === 200, `status ${changed.status}`);
+    const downgraded = await waitForStatus((s) => s && s.connected === false && /2\.2\.6/.test(s.hint || ""), 5000);
+    ok("health recheck closes the version gate", downgraded && !downgraded.connected && downgraded.version === "2.2.5", JSON.stringify(downgraded));
+    const session = await fetch(`${BRIDGE}/api/session`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+    ok("downgraded service cannot create a session", session.status === 503, `status ${session.status}`);
+  });
+
+  /* sandbox escape is refused ----------------------------------------------- */
   await scenario("sandbox: refuses sessions and prompts outside the workspace", async (kill) => {
     const home = path.join(TMP, "escape");
     fs.mkdirSync(home, { recursive: true });
@@ -359,7 +411,7 @@ async function main() {
     ok("prompt refusal names the sandbox", /sandboxed workspace/i.test(promptBody.error || ""), promptBody.error);
   });
 
-  /* 8. dead SSE stream -> polling fallback ---------------------------------- */
+  /* 9. dead SSE stream -> polling fallback ---------------------------------- */
   await scenario("resilience: turn completes even when /api/event keeps dying", async (kill) => {
     const home = path.join(TMP, "dropevents");
     fs.mkdirSync(home, { recursive: true });
@@ -379,7 +431,7 @@ async function main() {
     ok("full answer recovered by polling", !!done && done.text.includes("Initech"), JSON.stringify(done && done.text.slice(0, 80)));
   });
 
-  /* 9. rejected agent selection is fatal ----------------------------------- */
+  /* 10. rejected agent selection is fatal ----------------------------------- */
   await scenario("prompt: an agent the server rejects is not silently dropped", async (kill) => {
     const home = path.join(TMP, "agent");
     fs.mkdirSync(home, { recursive: true });
@@ -391,6 +443,12 @@ async function main() {
     await waitForStatus((s) => s && s.connected);
 
     const session = await newSession();
+    const blockedSkill = await fetch(`${BRIDGE}/api/prompt`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sessionID: session.sessionID, text: "hello", skill: "financial-analysis" }),
+    });
+    ok("managed workspace refuses prompt skill attachments", blockedSkill.status === 403, `status ${blockedSkill.status}`);
     const result = await prompt(session.sessionID, "hello", "excel");
     ok("prompt is refused", result.ok !== true, JSON.stringify(result));
     ok("error names the agent switch", /Could not switch agent/i.test(result.error || ""), result.error);
@@ -400,7 +458,7 @@ async function main() {
     ok("no prompt reached the model", !state.lastPromptText, state.lastPromptText);
   });
 
-  /* 10. HTTP hardening ------------------------------------------------------- */
+  /* 11. HTTP hardening ------------------------------------------------------- */
   await scenario("http hardening: 404s, bad bodies, path traversal", async (kill) => {
     const home = path.join(TMP, "hard");
     fs.mkdirSync(home, { recursive: true });
@@ -508,6 +566,7 @@ async function main() {
       PORT: MOCK_PORT,
       MOCK_PASSWORD: "secret",
       MOCK_EVENT_PROTOCOL: "v2",
+      MOCK_EMIT_TOOLS: "1",
       MOCK_DELAY: "20",
     });
     kill.push(mock);

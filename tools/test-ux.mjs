@@ -22,12 +22,18 @@ function check(name, fn) {
   }
 }
 
+function luminance(hex) {
+  const channels = hex.replace("#", "").match(/.{2}/g).map((value) => Number.parseInt(value, 16) / 255)
+    .map((value) => value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
 check("Enter sends while Shift+Enter remains a newline", () => {
   assert.match(js, /event\.key === "Enter" && !event\.shiftKey && !event\.isComposing/);
 });
 
 check("composer placeholder fits a narrow pane", () => {
-  assert.match(html, /Ask anything — Enter to send · \/ commands · @ranges/);
+  assert.match(html, /Ask about this workbook… Enter to send · \/ commands · @ranges · paste images…/);
 });
 
 check("banner is a dismissible live flow element before the composer", () => {
@@ -48,6 +54,9 @@ check("duplicated attachment and session buttons are removed", () => {
 
 check("single-session chrome collapses", () => {
   assert.match(js, /sessionRecords\.length <= 1/);
+  assert.match(js, /selector\.setAttribute\("role", "tab"\)/);
+  assert.match(js, /selector\.setAttribute\("aria-controls", "messages"\)/);
+  assert.match(js, /event\.key !== "ArrowLeft"/);
 });
 
 check("narrow flex children and code blocks can shrink or scroll", () => {
@@ -77,6 +86,7 @@ check("plan JSON is suppressed in favor of the review panel", () => {
 
 check("settings is an accessible keyboard dialog", () => {
   assert.match(html, /id="settingsPanel"[^>]*role="dialog"[^>]*aria-modal="true"/);
+  assert.match(html, /id="settingsBackdrop"/);
   assert.match(js, /settingsFocusable\(\)/);
   assert.match(js, /event\.key === "Escape"/);
   assert.match(css, /\.settings-head[^}]*position:\s*sticky/s);
@@ -108,9 +118,63 @@ check("status is persistent and connection details are visible", () => {
 check("readability, focus, contrast, and reduced motion have explicit rules", () => {
   assert.match(css, /font:\s*14px/);
   assert.match(css, /:focus-visible/);
-  assert.match(css, /#input::placeholder \{ color: #757575/);
+  assert.match(css, /#input::placeholder \{ color: var\(--ink-faint\)/);
   assert.match(css, /prefers-reduced-motion/);
   assert.doesNotMatch(css, /font-size:\s*(?:9|10|10\.5|11|11\.5)px/);
+  const ink = css.match(/--ink-faint:\s*(#[0-9A-Fa-f]{6})/)[1];
+  const bg = css.match(/--bg:\s*(#[0-9A-Fa-f]{6})/)[1];
+  const contrast = (luminance(bg) + 0.05) / (luminance(ink) + 0.05);
+  assert.ok(contrast >= 4.5, `ink-faint contrast is ${contrast.toFixed(2)}:1`);
+});
+
+check("agent context and progress remain visible around the composer", () => {
+  assert.match(html, /id="contextManifest"/);
+  assert.match(html, /id="contextSelectionToken"/);
+  assert.match(html, /id="contextWorkbookToken"/);
+  assert.match(js, /function progressMarkup/);
+  assert.match(js, /operation-receipt/);
+});
+
+check("composer and settings controls are named and have focus-safe surfaces", () => {
+  assert.match(html, /<textarea id="input" name="message"/);
+  assert.match(html, /id="agentSelect" name="agent"/);
+  assert.match(html, /id="maxCells" name="max-selected-cells"/);
+  assert.match(css, /\.composer-box:focus-within/);
+  assert.match(css, /\.skip-link:focus/);
+});
+
+check("reasoning effort stays visible for default and unsupported models", () => {
+  assert.match(html, /id="effortControl" class="effort-control"/);
+  assert.doesNotMatch(html, /id="effortSelect"[^>]*hidden/);
+  assert.match(js, /function modelForEffort/);
+  assert.match(js, /select\.disabled = true/);
+  assert.match(js, /state\.defaultModel/);
+});
+
+check("screenshots can be pasted as explicit provider attachments", () => {
+  assert.match(html, /img-src 'self' data: blob:/);
+  assert.match(js, /\$\("input"\)\.addEventListener\("paste", handleComposerPaste\)/);
+  assert.match(js, /function clipboardImageFiles/);
+  assert.match(js, /Screenshot attached\. It will be sent to the selected provider/);
+  assert.match(js, /state\.attachmentUploads/);
+  assert.match(css, /\.attach-preview/);
+});
+
+check("warnings and errors remain visible until dismissed", () => {
+  assert.match(js, /if \(kind === "ok"\) \{/);
+  assert.doesNotMatch(js, /setTimeout\(function \(\) \{ el\.classList\.add\("hidden"\); \}, 6000\)/);
+});
+
+check("invalid plans never render as raw JSON action content", () => {
+  assert.match(js, /invalidPlan =/);
+  assert.match(js, /function renderPlanError/);
+  assert.match(js, /Ask Agent to Fix/);
+});
+
+check("skills are visibly disabled by the hardened policy", () => {
+  assert.match(html, /id="skillSelect"[^>]*disabled/);
+  assert.match(html, /Skills are hard-blocked/);
+  assert.match(js, /skill: null/);
 });
 
 check("security and optional pane-width enhancements are present", () => {

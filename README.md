@@ -36,6 +36,8 @@ streams answers over SSE                holds the password,           provider/m
   injected into the pane HTML.
 - **Managed scratch workspace.** Sessions are created in
   `%LOCALAPPDATA%\OpenCodeExcel\workspace` with a generated `opencode.jsonc`.
+- **Version-gated policy.** The bridge refuses OpenCode versions below **2.2.6**,
+  so an older service cannot silently ignore the hard policy actions.
 - **Hard tool deny.** The workspace config installs a `tool.use: *` policy plus
   `mcp.use`, `skill.use`, and `websearch.use` denials. Policies run after agent
   rules, so a custom agent cannot re-enable a tool.
@@ -43,7 +45,9 @@ streams answers over SSE                holds the password,           provider/m
   `location.directory`, the bridge refuses to create a session. It also re-checks
   the session location before every prompt.
 - **Review before write.** Destructive and structural operations are unchecked by
-  default. Read-only mode disables apply entirely.
+  default. Model plans, answer insertion actions, and the native **Format sheet**
+  action all converge on the same explicit review card. Read-only mode disables
+  apply entirely.
 - **Private-by-default audit.** Requests, plans, applies, and restores are appended
   to `workspace/audit.log` as metadata-only JSONL: event type, hashed session/request
   IDs, model IDs, counts, outcome, and byte/character counts. Prompt and response
@@ -58,12 +62,18 @@ The full threat model and non-goals are in [docs/SECURITY-MODEL.md](docs/SECURIT
   free-model fallback.
 - Bounded workbook context (all sheets, selected range, `@Sheet`, `@range`,
   `@search`, `@trace`, `@comments`).
+- Paste screenshots or attach files directly in the composer. Image attachments
+  remain explicit chips until the user sends or removes them.
 - Reviewable JSON plans for values, formulas, fills, formatting, tables, charts,
   rows/columns, sheets, sorting, freeze panes, conditional formatting, comments,
   and view settings.
+- A Copilot-style context manifest, live agent progress, inline plan review, and
+  persistent apply/undo feedback. Malformed plans are shown as actionable review
+  errors rather than raw JSON.
 - Cell-level snapshots and undo for supported writes; drift checks before apply
   and undo.
-- Native **Format sheet** action that does not call the model.
+- Native **Format sheet** action that does not call the model and still requires
+  review before it can rewrite or reshape a worksheet.
 - Per-workbook chat tabs, slash commands, local audit log, read-only mode.
 
 ## Intentionally off in the hardened baseline

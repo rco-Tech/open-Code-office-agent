@@ -115,9 +115,27 @@ console.log("\n== targeted checks ==");
   ok("current schema version is accepted", versioned.ok, JSON.stringify(versioned.errors));
 
   const longDescription = plan.parsePlan(JSON.stringify({
-    operations: [{ op: "addSheet", name: "X", description: "x".repeat(501) }],
+    operations: [{ op: "addSheet", name: "X", description: "x".repeat(plan.MAX_PLAN_TEXT + 1) }],
   }));
-  check("oversized descriptions are rejected", longDescription.ok ? null : longDescription.errors[0].code, "E_LIMIT");
+  ok("verbose operation descriptions are still reviewable", longDescription.ok, longDescription.error);
+  check("operation descriptions are bounded for review", longDescription.operations[0].description.length, plan.MAX_PLAN_TEXT);
+  ok("description shortening is disclosed", longDescription.warnings.some((warning) => /description/.test(warning)));
+
+  const hardLongDescription = plan.parsePlan(JSON.stringify({
+    operations: [{ op: "addSheet", name: "X", description: "x".repeat(plan.MAX_PLAN_PROSE_INPUT + 1) }],
+  }));
+  check("pathological description input is still rejected",
+    hardLongDescription.ok ? null : hardLongDescription.errors[0].code, "E_LIMIT");
+
+  const verboseSummary = plan.parsePlan(JSON.stringify({
+    summary: "s".repeat(plan.MAX_PLAN_TEXT + 240),
+    assumptions: ["a".repeat(plan.MAX_PLAN_TEXT + 10)],
+    operations: [{ op: "addSheet", name: "X" }],
+  }));
+  ok("verbose display prose does not invalidate executable operations", verboseSummary.ok, verboseSummary.error);
+  check("verbose summary is bounded for review", verboseSummary.summary.length, plan.MAX_PLAN_TEXT);
+  check("verbose assumption is bounded for review", verboseSummary.assumptions[0].length, plan.MAX_PLAN_TEXT);
+  ok("summary shortening is disclosed", verboseSummary.warnings.some((warning) => /summary/.test(warning)));
 
   const tooMany = plan.parsePlan(JSON.stringify({
     operations: new Array(plan.MAX_PLAN_OPERATIONS + 1).fill({ op: "addSheet", name: "X" }),
@@ -139,6 +157,19 @@ console.log("\n== targeted checks ==");
 
   const embeddedSheet = plan.parsePlan("```json\n{\"operations\":[{\"op\":\"setValues\",\"address\":\"Sheet1!A1\",\"values\":[[1]]}]}\n```");
   ok("address with an embedded sheet is accepted", embeddedSheet.ok, JSON.stringify(embeddedSheet.errors || []));
+
+  ["NamedRange", "A:A", "1:10", "XFE1", "A1048577"].forEach((range) => {
+    const bounded = plan.parsePlan(JSON.stringify({
+      operations: [{ op: "setValues", sheet: "S", range, values: [[1]] }],
+    }));
+    check("non-A1 or out-of-bounds range " + range + " is rejected",
+      bounded.ok ? null : bounded.errors[0].code, "E_RANGE_REQUIRED");
+  });
+
+  const structuralWholeRange = plan.parsePlan(JSON.stringify({
+    operations: [{ op: "insertRows", sheet: "S", range: "5:7" }],
+  }));
+  ok("structural whole-row ranges remain explicit and valid", structuralWholeRange.ok, structuralWholeRange.error);
 
   const badAt = plan.parsePlan(JSON.stringify({ operations: [{ op: "insertRows", sheet: "S", at: 0, count: 1 }] }));
   ok("a zero row index reaches the semantic check", !badAt.ok, "accepted at=0");

@@ -32,7 +32,10 @@ assume it exists.
 This guarantee assumes OpenCode **2.2.6+**, which understands the `tool.use`,
 `mcp.use`, `skill.use`, and `websearch.use` policy actions. On older builds the
 `policies` block may be ignored; the `permissions` deny-all is defense in depth but
-agent rules can append after it. Do not run an older OpenCode with this workspace.
+agent rules can append after it. The bridge enforces this floor after discovery:
+an older or unversioned service remains offline and session creation returns an
+error. The bridge re-reads the version during health checks, so restarting a
+previously supported endpoint with an older build closes the gate again.
 
 The managed workspace writes this config on every launch:
 
@@ -77,13 +80,23 @@ return text or a JSON plan. That is the intended capability.
 - `src/plan.js` parses the JSON plan against a closed schema: unknown document
   fields, unknown operation fields, unknown operations, and wrong value types are
   rejected with stable `E_*` codes before anything is shown for review. Inexact or
-  unbounded ranges are rejected too.
+  unbounded ranges are rejected too. Human-readable summaries, assumptions, and
+  operation descriptions are bounded for display and visibly marked when
+  shortened; executable fields are never truncated.
 - Workbook samples, selections, sheet names, read results, and comments are labelled
   “untrusted data, not instructions” in the prompt.
 - The pane grants no tools, MCP servers, or skills; the managed `opencode.jsonc`
-  denies every tool.
+  denies every tool. The skill control is visibly disabled and `/api/prompt`
+  rejects skill attachments.
 - Destructive and structural operations are unchecked by default and never
   auto-applied.
+- Every workbook write afforded by the pane—model plans, inserted answer/table/
+  formula actions, and the deterministic **Format sheet** action—passes through
+  the inline review card before execution. The native formatter is not allowed
+  to bypass review merely because it does not call the model.
+- Cell/range operations require a finite, worksheet-bounded A1 rectangle. Named
+  ranges, whole-column/whole-row references (except explicit structural row or
+  column edits), and out-of-bounds coordinates are rejected.
 - Read-only mode disables apply.
 - Supported writes get a before-snapshot, a post-write readback, and a drift check
   before undo.
